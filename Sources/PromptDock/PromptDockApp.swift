@@ -14,6 +14,12 @@ enum PromptDockApp {
 }
 
 @MainActor
+enum FutoolsBrand {
+    static let appIcon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        .flatMap(NSImage.init(contentsOf:)) ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+}
+
+@MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let store = PromptStore()
     private let pasteService = PasteService()
@@ -21,6 +27,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     private lazy var hotKey = GlobalHotKey { [weak self] in self?.handleHotKey() }
     private lazy var compactHotKey = GlobalHotKey { [weak self] in self?.handleCompactHotKey() }
     private lazy var copilotHotKey = GlobalHotKey { [weak self] in self?.handleCopilotHotKey() }
+    private lazy var screenshotHotKey = GlobalHotKey { [weak self] in self?.handleScreenshotHotKey() }
+    private let screenCapture = ScreenRegionCapture()
+    private let screenshotToolbar = ScreenshotOCRToolbar()
     private let optimizer = PromptOptimizer { try await DeepSeekPromptAPI.rewrite($0) }
     private lazy var palette = PaletteController(store: store, optimizer: optimizer)
     private let compactPanel = CompactPromptPanel(optimizer: PromptOptimizer { try await DeepSeekPromptAPI.rewrite($0) })
@@ -33,19 +42,30 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     private var openItem: NSMenuItem?
     private var compactItem: NSMenuItem?
     private var copilotItem: NSMenuItem?
+    private var screenshotItem: NSMenuItem?
     private var libraryWindow: NSWindow?
     private var shortcutActive = false
     private var compactShortcutActive = false
     private var copilotShortcutActive = false
+    private var screenshotShortcutActive = false
     private var isPasting = false
+    private var isUsingScreenshot: Bool { screenCapture.isActive || screenshotToolbar.isVisible }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.applicationIconImage = FutoolsBrand.appIcon
         AppAppearance.applyStoredPreference()
         makeMainMenu()
         makeStatusMenu()
         shortcutActive = hotKey.register(store.shortcut)
         compactShortcutActive = compactHotKey.register(store.compactShortcut)
         copilotShortcutActive = copilotHotKey.register(store.copilotShortcut)
+        screenshotShortcutActive = screenshotHotKey.register(store.screenshotHotKey)
+        screenshotToolbar.onCopy = { [weak self] content in
+            switch content {
+            case .recognizedText: self?.toast.show("文字已复制 · ⌘V 粘贴", symbol: "doc.on.doc")
+            case .screenshot: self?.toast.show("截图已复制", symbol: "doc.on.doc")
+            }
+        }
         palette.onInsert = { [weak self] text, app in self?.insert(text, into: app) }
         palette.onNavigate = { [weak self] destination in self?.showLibrary(destination) }
         compactPanel.onInsert = { [weak self] text, app, targetIsFocused in
@@ -59,7 +79,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         }
         compactPanel.mayPresent = { [weak self] in
             guard let self else { return false }
-            return !self.palette.isVisible && !self.copilotPanel.isEnabled && self.menuBarOCR?.isVisible != true
+            return !self.isUsingScreenshot && !self.palette.isVisible && !self.copilotPanel.isEnabled
+                && self.menuBarOCR?.isVisible != true
         }
         copilotPanel.onInsert = { [weak self] text, app, targetIsFocused in
             guard let self else { return .failed }
@@ -77,7 +98,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         }
         copilotPanel.mayPresent = { [weak self] in
             guard let self else { return false }
-            return !self.palette.isVisible && !self.compactPanel.isVisible && self.menuBarOCR?.isVisible != true
+            return !self.isUsingScreenshot && !self.palette.isVisible && !self.compactPanel.isVisible
+                && self.menuBarOCR?.isVisible != true
         }
 
         let didOpenKey = "didOpenLibrary"
@@ -91,6 +113,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             toast.show("精简模式快捷键无法启用，请在设置中换一个。", symbol: "keyboard")
         } else if !copilotShortcutActive {
             toast.show("侧边 Copilot 快捷键无法启用，请在设置中换一个。", symbol: "keyboard")
+        } else if !screenshotShortcutActive {
+            toast.show("截图快捷键无法启用，请在设置中换一个。", symbol: "keyboard")
         }
     }
 
@@ -100,6 +124,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        dismissScreenshot()
         palette.dismiss()
         compactPanel.dismiss()
         copilotPanel.dismiss()
@@ -137,12 +162,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     private func makeStatusMenu() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png")
-            .flatMap { NSImage(contentsOf: $0) }
-            ?? NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "futools")
-        image?.size = NSSize(width: 18, height: 18)
-        image?.isTemplate = true
-        item.button?.image = image
+        if let image = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png")
+            .flatMap(NSImage.init(contentsOf:)) {
+            image.size = NSSize(width: 18, height: 18)
+            image.isTemplate = true
+            item.button?.image = image
+        } else {
+            item.button?.title = "f"
+        }
         item.button?.toolTip = "futools · 拖入截图识别"
         item.button?.setAccessibilityLabel("futools")
 
@@ -151,6 +178,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         openItem = addMenuItem("打开命令面板", action: #selector(openFromMenu), to: menu)
         compactItem = addMenuItem("精简模式", action: #selector(openCompactFromMenu), to: menu)
         copilotItem = addMenuItem("侧边 Copilot", action: #selector(openCopilotFromMenu), to: menu)
+        screenshotItem = addMenuItem("区域截图", action: #selector(openScreenshotFromMenu), to: menu)
         addMenuItem("管理提示词…", action: #selector(openLibrary), to: menu)
         addMenuItem("新建提示词…", action: #selector(newPrompt), to: menu)
         menu.addItem(.separator())
@@ -174,6 +202,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         openItem?.title = shortcutActive ? "打开命令面板   \(store.shortcut.display)" : "打开命令面板"
         compactItem?.title = compactShortcutActive ? "精简模式   \(store.compactShortcut.display)" : "精简模式"
         copilotItem?.title = copilotShortcutActive ? "侧边 Copilot   \(store.copilotShortcut.display)" : "侧边 Copilot"
+        screenshotItem?.title = screenshotShortcutActive ? "区域截图   \(store.screenshotHotKey.display)" : "区域截图"
     }
 
     @objc private func openFromMenu() {
@@ -190,6 +219,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     @objc private func openCopilotFromMenu() {
         let target = currentTarget()
         DispatchQueue.main.async { [weak self] in self?.showCopilot(target: target) }
+    }
+
+    @objc private func openScreenshotFromMenu() {
+        let target = currentTarget()
+        DispatchQueue.main.async { [weak self] in self?.startScreenshot(target: target) }
     }
 
     @objc private func openLibrary() { showLibrary(.library) }
@@ -212,6 +246,39 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         showCopilot(target: currentTarget())
     }
 
+    private func handleScreenshotHotKey() {
+        if shortcutRecorder.useCurrentShortcut(store.screenshotHotKey) { return }
+        if screenCapture.isActive {
+            screenCapture.cancel()
+            return
+        }
+        startScreenshot(target: currentTarget())
+    }
+
+    private func startScreenshot(target: NSRunningApplication?) {
+        guard !isPasting else { return }
+        dismissScreenshot()
+        palette.dismiss()
+        compactPanel.suspendPresentation()
+        copilotPanel.suspendPresentation()
+        menuBarOCR?.dismiss()
+        toast.dismiss()
+        screenCapture.start { [weak self] result in
+            guard let self, let result else { return }
+            switch result {
+            case .success(let capture):
+                self.screenshotToolbar.show(capture, returningTo: target)
+            case .failure(let error):
+                self.toast.show(error.localizedDescription, symbol: "viewfinder")
+            }
+        }
+    }
+
+    private func dismissScreenshot() {
+        screenCapture.cancel()
+        screenshotToolbar.dismiss()
+    }
+
     private func currentTarget() -> NSRunningApplication? {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
@@ -219,6 +286,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     private func togglePalette(target: NSRunningApplication?) {
+        dismissScreenshot()
         if palette.isVisible {
             palette.dismiss()
         } else if !isPasting {
@@ -231,6 +299,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     private func showCompact(target: NSRunningApplication?) {
+        dismissScreenshot()
         if copilotPanel.isEnabled { copilotPanel.dismiss() }
         if compactPanel.isEnabled {
             let retarget = target.map { compactPanel.shouldRetarget($0) } ?? false
@@ -258,6 +327,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     private func showCopilot(target: NSRunningApplication?) {
+        dismissScreenshot()
         if copilotPanel.isEnabled {
             let retarget = target.map { copilotPanel.shouldRetarget($0) } ?? false
             copilotPanel.dismiss()
@@ -284,6 +354,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     private func openOCRResult(_ text: String) {
         guard !isPasting else { return }
         let target = currentTarget()
+        dismissScreenshot()
         menuBarOCR?.dismiss()
         compactPanel.suspendPresentation()
         copilotPanel.suspendPresentation()
@@ -330,6 +401,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     private func showLibrary(_ destination: LibraryDestination) {
+        dismissScreenshot()
         palette.dismiss()
         compactPanel.suspendPresentation()
         copilotPanel.dismiss()
@@ -371,7 +443,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             shortcutRecorder: shortcutRecorder,
             onSaveShortcut: { [weak self] shortcut in self?.saveShortcut(shortcut, forCompactPanel: false) },
             onSaveCompactShortcut: { [weak self] shortcut in self?.saveShortcut(shortcut, forCompactPanel: true) },
-            onSaveCopilotShortcut: { [weak self] shortcut in self?.saveCopilotShortcut(shortcut) }
+            onSaveCopilotShortcut: { [weak self] shortcut in self?.saveCopilotShortcut(shortcut) },
+            onSaveScreenshotHotKey: { [weak self] shortcut in self?.saveScreenshotHotKey(shortcut) }
         ))
         window.center()
         libraryWindow = window
@@ -389,6 +462,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     private func saveShortcut(_ shortcut: HotKey, forCompactPanel compact: Bool) -> String? {
         guard shortcut != store.copilotShortcut else { return "这个快捷键已用于侧边 Copilot，请换一个。" }
+        guard shortcut != store.screenshotHotKey else { return "这个快捷键已用于截图，请换一个。" }
         let previous = compact ? store.compactShortcut : store.shortcut
         let other = compact ? store.shortcut : store.compactShortcut
         guard shortcut != other else {
@@ -411,6 +485,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         guard shortcut != store.shortcut, shortcut != store.compactShortcut else {
             return "这个快捷键已用于其他面板，请换一个。"
         }
+        guard shortcut != store.screenshotHotKey else { return "这个快捷键已用于截图，请换一个。" }
         let previous = store.copilotShortcut
         guard copilotHotKey.register(shortcut) else { return "这个快捷键无法启用，可能已被其他应用占用。" }
         if shortcut == previous || store.setCopilotShortcut(shortcut) {
@@ -419,6 +494,21 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         }
         copilotShortcutActive = copilotShortcutActive && copilotHotKey.register(previous)
         if !copilotShortcutActive { copilotHotKey.unregister() }
+        return store.storageError ?? "无法保存快捷键。"
+    }
+
+    private func saveScreenshotHotKey(_ shortcut: HotKey) -> String? {
+        guard shortcut != store.shortcut, shortcut != store.compactShortcut, shortcut != store.copilotShortcut else {
+            return "这个快捷键已用于其他面板，请换一个。"
+        }
+        let previous = store.screenshotHotKey
+        guard screenshotHotKey.register(shortcut) else { return "这个快捷键无法启用，可能已被其他应用占用。" }
+        if shortcut == previous || store.setScreenshotHotKey(shortcut) {
+            screenshotShortcutActive = true
+            return nil
+        }
+        screenshotShortcutActive = screenshotShortcutActive && screenshotHotKey.register(previous)
+        if !screenshotShortcutActive { screenshotHotKey.unregister() }
         return store.storageError ?? "无法保存快捷键。"
     }
 }

@@ -17,9 +17,9 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.5.2</string>
+    <string>1.5.3</string>
     <key>CFBundleVersion</key>
-    <string>31</string>
+    <string>32</string>
     <key>CFBundleDevelopmentRegion</key>
     <string>zh-Hans</string>
     <key>LSMinimumSystemVersion</key>
@@ -34,5 +34,7 @@
     <string>命令面板打开时，长按触控板录制语音，松开后将识别出的文字填入输入框。</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>将你主动录制的语音转成提示词文字。部分语言可能由 Apple 提供在线识别。</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>截取你主动框选的屏幕区域，或读取你选中的聊天窗口内容。</string>
 </dict>
 </plist>

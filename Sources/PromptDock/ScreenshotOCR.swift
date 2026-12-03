@@ -68,8 +68,18 @@ struct OCRImage: Sendable {
         try thumbnail(maximumDimension: 3_072)
     }
 
+    static func fromCapturedImage(_ image: CGImage) throws -> (image: OCRImage, pngData: Data) {
+        guard image.width > 0, image.height > 0 else { throw ScreenshotOCR.Failure.invalidImage }
+        guard image.width <= maximumPixels / image.height else { throw ScreenshotOCR.Failure.imageTooLarge }
+        let data = try encodePNG(image)
+        return (OCRImage(bytes: data), data)
+    }
+
     fileprivate func uploadPNG() throws -> Data {
-        let image = try thumbnail(maximumDimension: 6_144)
+        try Self.encodePNG(thumbnail(maximumDimension: 6_144))
+    }
+
+    private static func encodePNG(_ image: CGImage) throws -> Data {
         let output = NSMutableData()
         guard let png = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else {
             throw ScreenshotOCR.Failure.invalidImage

@@ -33,6 +33,16 @@ struct HotKey: Codable, Equatable {
         HotKey(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(controlKey | optionKey | cmdKey), keyLabel: "K")
     ]
 
+    static let screenshotDefault = HotKey(
+        keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey), keyLabel: "S"
+    )
+
+    static let screenshotFallbacks = [
+        HotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey | shiftKey), keyLabel: "S"),
+        HotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey | cmdKey), keyLabel: "S"),
+        HotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey), keyLabel: "S")
+    ]
+
     private static let modifierKeys: [(appKit: NSEvent.ModifierFlags, carbon: UInt32, label: String)] = [
         (.control, UInt32(controlKey), "⌃"),
         (.option, UInt32(optionKey), "⌥"),

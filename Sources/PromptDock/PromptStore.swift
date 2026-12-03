@@ -17,14 +17,16 @@ final class PromptStore: ObservableObject {
     @Published private(set) var shortcut = HotKey.defaultValue
     @Published private(set) var compactShortcut = HotKey.compactDefaultValue
     @Published private(set) var copilotShortcut = HotKey.copilotDefaultValue
+    @Published private(set) var screenshotHotKey = HotKey.screenshotDefault
     @Published private(set) var storageError: String?
 
     private struct Library: Codable {
         var prompts: [Prompt]
         var shortcut: HotKey
-        // Older libraries omit this key.
+        // Older libraries omit newer shortcut bindings.
         var compactShortcut: HotKey?
         var copilotShortcut: HotKey?
+        var screenshotHotKey: HotKey?
 
         var resolvedCompactShortcut: HotKey {
             if let compactShortcut, compactShortcut != shortcut { return compactShortcut }
@@ -34,6 +36,12 @@ final class PromptStore: ObservableObject {
         var resolvedCopilotShortcut: HotKey {
             let candidates = [copilotShortcut ?? .copilotDefaultValue, .copilotDefaultValue] + HotKey.copilotFallbacks
             return candidates.first { $0 != shortcut && $0 != resolvedCompactShortcut } ?? .copilotDefaultValue
+        }
+
+        var resolvedScreenshotHotKey: HotKey {
+            let existing = [shortcut, resolvedCompactShortcut, resolvedCopilotShortcut]
+            let candidates = [screenshotHotKey ?? .screenshotDefault, .screenshotDefault] + HotKey.screenshotFallbacks
+            return candidates.first { !existing.contains($0) } ?? .screenshotDefault
         }
     }
 
@@ -70,6 +78,7 @@ final class PromptStore: ObservableObject {
             shortcut = library.shortcut
             compactShortcut = library.resolvedCompactShortcut
             copilotShortcut = library.resolvedCopilotShortcut
+            screenshotHotKey = library.resolvedScreenshotHotKey
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             prompts = Self.starterPrompts
         } catch {
@@ -81,20 +90,22 @@ final class PromptStore: ObservableObject {
 
     @discardableResult
     func upsert(_ prompt: Prompt) -> Bool {
-        var updated = prompts
-        if let index = updated.firstIndex(where: { $0.id == prompt.id }) {
-            updated[index] = prompt
+        var library = currentLibrary
+        if let index = library.prompts.firstIndex(where: { $0.id == prompt.id }) {
+            library.prompts[index] = prompt
         } else {
-            updated.append(prompt)
+            library.prompts.append(prompt)
         }
-        return save(Library(prompts: updated, shortcut: shortcut, compactShortcut: compactShortcut, copilotShortcut: copilotShortcut))
+        return save(library)
     }
 
     @discardableResult
     func remove(_ id: UUID) -> Bool {
         let updated = prompts.filter { $0.id != id }
         guard updated.count != prompts.count else { return true }
-        return save(Library(prompts: updated, shortcut: shortcut, compactShortcut: compactShortcut, copilotShortcut: copilotShortcut))
+        var library = currentLibrary
+        library.prompts = updated
+        return save(library)
     }
 
     @discardableResult
@@ -108,25 +119,38 @@ final class PromptStore: ObservableObject {
         if sourceIndex < targetIndex { insertionIndex -= 1 }
         guard insertionIndex != sourceIndex else { return true }
 
-        var updated = prompts
-        let moved = updated.remove(at: sourceIndex)
-        updated.insert(moved, at: insertionIndex)
-        return save(Library(prompts: updated, shortcut: shortcut, compactShortcut: compactShortcut, copilotShortcut: copilotShortcut))
+        var library = currentLibrary
+        let moved = library.prompts.remove(at: sourceIndex)
+        library.prompts.insert(moved, at: insertionIndex)
+        return save(library)
     }
 
     @discardableResult
     func setShortcut(_ shortcut: HotKey) -> Bool {
-        save(Library(prompts: prompts, shortcut: shortcut, compactShortcut: compactShortcut, copilotShortcut: copilotShortcut))
+        var library = currentLibrary
+        library.shortcut = shortcut
+        return save(library)
     }
 
     @discardableResult
     func setCompactShortcut(_ shortcut: HotKey) -> Bool {
-        save(Library(prompts: prompts, shortcut: self.shortcut, compactShortcut: shortcut, copilotShortcut: copilotShortcut))
+        var library = currentLibrary
+        library.compactShortcut = shortcut
+        return save(library)
     }
 
     @discardableResult
     func setCopilotShortcut(_ shortcut: HotKey) -> Bool {
-        save(Library(prompts: prompts, shortcut: self.shortcut, compactShortcut: compactShortcut, copilotShortcut: shortcut))
+        var library = currentLibrary
+        library.copilotShortcut = shortcut
+        return save(library)
+    }
+
+    @discardableResult
+    func setScreenshotHotKey(_ shortcut: HotKey) -> Bool {
+        var library = currentLibrary
+        library.screenshotHotKey = shortcut
+        return save(library)
     }
 
     func matching(_ query: String) -> [Prompt] {
@@ -168,11 +192,16 @@ final class PromptStore: ObservableObject {
         lastSearch = nil
     }
 
+    private var currentLibrary: Library {
+        Library(prompts: prompts, shortcut: shortcut, compactShortcut: compactShortcut,
+                copilotShortcut: copilotShortcut, screenshotHotKey: screenshotHotKey)
+    }
+
     private func save(_ library: Library) -> Bool {
         guard !hasUnreadableLibrary else { return false }
-        guard library.compactShortcut != library.shortcut, library.copilotShortcut != library.shortcut,
-              library.copilotShortcut != library.compactShortcut else {
-            storageError = "命令面板、精简模式和侧边 Copilot 需要使用不同的快捷键。"
+        let bindings = [library.shortcut, library.compactShortcut, library.copilotShortcut, library.screenshotHotKey].compactMap { $0 }
+        guard bindings.enumerated().allSatisfy({ index, binding in !bindings[..<index].contains(binding) }) else {
+            storageError = "各项功能需要使用不同的快捷键。"
             return false
         }
 
@@ -189,6 +218,7 @@ final class PromptStore: ObservableObject {
         shortcut = library.shortcut
         compactShortcut = library.resolvedCompactShortcut
         copilotShortcut = library.resolvedCopilotShortcut
+        screenshotHotKey = library.resolvedScreenshotHotKey
         storageError = nil
         return true
     }

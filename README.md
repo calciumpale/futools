@@ -1,26 +1,28 @@
-<img src="Resources/AppIcon.png" width="96" alt="futools 的错层方块徽标">
+<img src="Resources/AppIcon.png" width="96" alt="futools 的黑色小写 f 图标">
 
 # futools
 
-futools 是一款 macOS 菜单栏工具，用快捷键把提示词、语音输入、截图 OCR 和聊天助手带到当前应用。
+futools 是一款 macOS 菜单栏工具。在当前应用里按快捷键，就能截图、填入常用提示词，或在聊天窗口旁准备回复。
 
-- **命令面板**可搜索、管理和插入提示词，也可用 DeepSeek 优化草稿。
-- **精简模式**贴在 Codex、ChatGPT 等受支持应用的输入框上方，语音或键入的草稿优化后可直接填入。
-- **侧边 Copilot**贴在微信、企业微信、飞书和钉钉的聊天窗口旁，支持按语气生成回复、点一下填入聊天框，也提供自定义资料库和 Agent 问答。
+- **[区域截图](#区域截图)** 按 **⌃⌥S** 框选，松手即复制 PNG。直接在原应用按 **⌘V** 粘贴。
+- **[截图 OCR](#截图-ocr)** 在截图工具条点「OCR」可复制识别文字，也可在命令面板预览、编辑和填入结果。
+- **[命令面板](#命令面板)** 按 **⌃⌥Space** 搜索、预览常用提示词，按 **Enter** 填入当前输入框。
+- **[精简模式](#精简模式)** 按 **⌃⌥⇧Space**，在 Codex、ChatGPT 等受支持应用的输入框上方口述或键入草稿，优化后直接填回。
+- **[侧边 Copilot](#侧边-copilot)** 在微信、企业微信、飞书或钉钉中按 **⌃⌥K**，按语气生成并填入候选回复，调用本机资料或向 Agent 提问。
 
-已保存提示词的管理、搜索和插入可离线使用。提示词优化、截图 OCR、回复建议和 Agent 使用你自己的 DeepSeek API Key。 [配置方法](#提示词优化)
+区域截图和已保存提示词的管理、搜索与插入可离线使用。截图 OCR、提示词优化、回复建议和 Agent 问答使用你自己的 DeepSeek API Key。 [配置方法](#提示词优化)
 
-## 1.5.2 更新
+## 1.5.3 更新
 
-- 侧栏在「我想说的话」中统一输入，新增搞怪、反讽、有趣和正式四种语气。按所选风格生成 1–3 条候选，支持仅用草稿或结合会话上下文。
-- 点击候选即可填入当前聊天框，原稿保留，核对后可在聊天应用中发送。
-- 命令面板的 OCR 文字居中对齐，资料库空状态和 DeepSeek 密钥设置的操作按钮沿用应用内的尺寸和样式。
+- 新增区域截图，默认快捷键为 **⌃⌥S**，可在设置中修改。框选完成后自动复制 PNG。
+- 截图后直接按 **⌘V** 粘贴，选区和工具条在检测到快捷键时一并收起。也可点「OCR」，识别成功后剪贴板会换成纯文本。
+- 应用图标换成黑白小写 **f**，菜单栏字形随系统明暗切换。
 
 ## 下载与安装
 
-当前仓库源码可构建 **1.5.2**。 [本地构建](#本地构建)
+当前源码版本为 **1.5.3**。区域截图和新版图标可通过本地构建使用。 [本地构建](#本地构建)
 
-GitHub Releases 提供 **v1.5.2** 通用安装包，适用于运行 macOS 13 及以上版本的 Apple 芯片和 Intel Mac。 [v1.5.2 发布说明](https://github.com/calciumpale/futools/releases/tag/v1.5.2) · [下载 v1.5.2 通用安装包](https://github.com/calciumpale/futools/releases/download/v1.5.2/futools-v1.5.2-macOS-universal.zip)
+已发布的安装包为 **v1.5.2**，适用于运行 macOS 13 及以上版本的 Apple 芯片和 Intel Mac。 [v1.5.2 发布说明](https://github.com/calciumpale/futools/releases/tag/v1.5.2) · [下载 v1.5.2 通用安装包](https://github.com/calciumpale/futools/releases/download/v1.5.2/futools-v1.5.2-macOS-universal.zip)
 
 将校验文件和 ZIP 放在同一目录，运行 `shasum -a 256 -c futools-v1.5.2-macOS-universal.zip.sha256` 即可核对下载。 [SHA-256 校验文件](https://github.com/calciumpale/futools/releases/download/v1.5.2/futools-v1.5.2-macOS-universal.zip.sha256)
 
@@ -40,7 +42,7 @@ v1.5.2 安装包使用临时签名（ad hoc），尚未通过 Apple 公证。如
 
 在菜单栏的「管理提示词」中添加、修改或删除提示词。拖动列表每行右侧的把手即可排序，命令面板会同步这个顺序。搜索覆盖标题、分类和正文。
 
-在「设置 → 全局快捷键」中可分别录制命令面板、精简模式和侧边 Copilot 的快捷键。按下新的组合键即可保存，例如 **⌃⌥P**。录制时可按 **Esc** 取消。提示词和快捷键保存在本机 `~/Library/Application Support/Prompt Dock/library.json`。
+在「设置 → 全局快捷键」中可分别录制命令面板、精简模式、侧边 Copilot 和截图的快捷键。按下新的组合键即可保存，例如 **⌃⌥P**。录制时可按 **Esc** 取消。提示词和快捷键保存在本机 `~/Library/Application Support/Prompt Dock/library.json`。
 
 如果原应用已切换、辅助功能权限不可用，或从已识别的终端应用选择了多行提示词，应用会复制文本。请回到目标输入框并按 **⌘V**。
 
@@ -54,14 +56,21 @@ v1.5.2 安装包使用临时签名（ad hoc），尚未通过 Apple 公证。如
 
 转写使用 macOS 自带的语音识别。支持本机识别时，音频在设备上处理。需要联网识别时，音频会发送给 Apple 处理。 [Apple 语音识别文档](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)
 
+## 区域截图
+
+1. 在支持粘贴图片的应用里，把光标放在目标输入框。按 **⌃⌥S** 或从 futools 菜单栏选择「区域截图」。首次使用时，按 macOS 提示授予屏幕录制权限，再按一次截图快捷键。
+2. 拖动框选屏幕区域。松手后，原始 PNG 自动复制到剪贴板，截图工具条在选区旁出现。
+3. 在原应用按 **⌘V** 粘贴图片。检测到快捷键后，选区和工具条会一并收起。也可点击工具条外或点关闭按钮收起。
+
+截图快捷键可在「设置 → 全局快捷键 → 截图」中修改。
+
 ## 截图 OCR
 
-截图识别需要在设置中配置自己的 DeepSeek API Key。 [配置方法](#提示词优化)
+- **从选区识别。** 截图后点工具条上的「OCR」。识别成功时会自动复制纯文本，按 **⌘V** 即可粘贴。识别失败时可重试，截图仍在剪贴板。
+- **在命令面板预览和编辑。** 将截图复制到剪贴板，在命令面板输入框按 **⌘V**，再点「OCR」。输入框会清空，左栏预览截图，右栏显示可编辑的识别结果。用底部按钮复制结果或填回原应用。
+- **从菜单栏识别。** 将截图拖到 futools 菜单栏图标，放到图标或出现的小框上即可开始识别。识别结果可复制或送到命令面板继续编辑。
 
-- 将截图复制到剪贴板，在命令面板的输入框按 **⌘V**，再点 **OCR**。点击后会清空输入框，左栏预览截图，右栏显示可编辑的识别结果。用底部按钮复制结果或填回原应用。
-- 将截图拖到 macOS 菜单栏的 futools 图标。小框出现后，可松手放到图标或小框，自动识别。识别结果可以复制，也可以送到命令面板继续编辑。
-
-开始识别时，截图会发送到 DeepSeek OCR API，沿用设置中的 DeepSeek API Key，并按识别页数计费。 [DeepSeek OCR 文档](https://api-docs.deepseek.com/guides/ocr/)
+触发识别时，截图会发送到 DeepSeek OCR API，使用设置中的 DeepSeek API Key 并按识别页数计费。 [配置方法](#提示词优化) · [DeepSeek OCR 文档](https://api-docs.deepseek.com/guides/ocr/)
 
 ## 精简模式
 

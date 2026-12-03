@@ -95,30 +95,45 @@ enum PromptStoreChecks {
         let file = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let store = PromptStore(fileURL: file)
-        try expect(store.shortcut == .defaultValue && store.compactShortcut == .compactDefaultValue && store.copilotShortcut == .copilotDefaultValue,
+        try expect(store.shortcut == .defaultValue && store.compactShortcut == .compactDefaultValue &&
+                   store.copilotShortcut == .copilotDefaultValue && store.screenshotHotKey == .screenshotDefault,
                    "A new store did not use independent shortcut defaults.")
+        try expect(HotKey.screenshotDefault.display == "⌃⌥S", "Screenshot did not use the expected default chord.")
 
         let compact = HotKey(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(cmdKey | controlKey), keyLabel: "P")
         let command = HotKey(keyCode: UInt32(kVK_ANSI_F), modifiers: UInt32(cmdKey | optionKey), keyLabel: "F")
         let copilot = HotKey(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(cmdKey | controlKey), keyLabel: "K")
+        let screenshot = HotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(cmdKey | controlKey), keyLabel: "S")
         try expect(store.setCompactShortcut(compact), "Could not save compact shortcut.")
         try expect(store.setShortcut(command), "Could not change command shortcut independently.")
         try expect(store.setCopilotShortcut(copilot), "Could not save a third independent binding.")
-        try expect(store.upsert(Prompt(title: "新增", body: "正文")), "Could not save a prompt with the three bindings.")
+        try expect(store.setScreenshotHotKey(screenshot), "Could not save the screenshot binding independently.")
+        try expect(store.upsert(Prompt(title: "新增", body: "正文")), "Saving a prompt lost an independent binding.")
         let beforeConflict = try Data(contentsOf: file)
-        try expect(!store.setCompactShortcut(command) && !store.setShortcut(compact) && !store.setCopilotShortcut(command) &&
-                   !store.setShortcut(copilot), "Store accepted duplicate shortcuts.")
+        let bindings: [(HotKey, (HotKey) -> Bool)] = [
+            (command, store.setShortcut), (compact, store.setCompactShortcut),
+            (copilot, store.setCopilotShortcut), (screenshot, store.setScreenshotHotKey)
+        ]
+        for (current, update) in bindings {
+            for (other, _) in bindings where other != current {
+                try expect(!update(other), "Store accepted a duplicate shortcut.")
+            }
+        }
         try expect(try Data(contentsOf: file) == beforeConflict, "Rejecting a shortcut collision modified the library.")
 
         let reopened = PromptStore(fileURL: file)
-        try expect(reopened.shortcut == command && reopened.compactShortcut == compact && reopened.copilotShortcut == copilot,
-                   "The three persisted bindings were lost or overwritten.")
+        try expect(reopened.shortcut == command && reopened.compactShortcut == compact && reopened.copilotShortcut == copilot &&
+                   reopened.screenshotHotKey == screenshot, "A persisted binding was lost or overwritten.")
+        try expect(reopened.setScreenshotHotKey(.screenshotDefault), "Could not restore the screenshot default.")
+        try expect(PromptStore(fileURL: file).screenshotHotKey == .screenshotDefault, "The restored default was not saved.")
     }
 
     private static func migratesLegacyShortcutsWithoutChangingTheCommandChord() throws {
         struct LegacyLibrary: Encodable {
             let prompts: [Prompt]
             let shortcut: HotKey
+            var compactShortcut: HotKey? = nil
+            var copilotShortcut: HotKey? = nil
         }
 
         let file = temporaryLibrary()
@@ -126,7 +141,7 @@ enum PromptStoreChecks {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let prompt = Prompt(title: "旧提示词", body: "旧正文")
-        for command in [HotKey.defaultValue, .compactDefaultValue, .copilotDefaultValue] {
+        for command in [HotKey.defaultValue, .compactDefaultValue, .copilotDefaultValue, .screenshotDefault] {
             let original = try JSONEncoder().encode(LegacyLibrary(prompts: [prompt], shortcut: command))
             try original.write(to: file)
             let store = PromptStore(fileURL: file)
@@ -134,15 +149,31 @@ enum PromptStoreChecks {
             try expect(store.compactShortcut != command, "Migration assigned a chord already used by the command panel.")
             try expect(store.copilotShortcut != command && store.copilotShortcut != store.compactShortcut,
                        "Migration reused a binding for Copilot.")
+            try expect((store.screenshotHotKey == .screenshotDefault) == (command != .screenshotDefault),
+                       "Migration did not prefer the free screenshot default.")
             if command != .compactDefaultValue {
                 try expect(store.compactShortcut == .compactDefaultValue, "Migration missed the normal compact default.")
             }
             try expect(try Data(contentsOf: file) == original, "Opening a legacy library rewrote its contents.")
             try expect(store.upsert(prompt), "Could not save a migrated library.")
             let reopened = PromptStore(fileURL: file)
-            try expect(reopened.compactShortcut == store.compactShortcut && reopened.copilotShortcut == store.copilotShortcut,
+            try expect(reopened.compactShortcut == store.compactShortcut && reopened.copilotShortcut == store.copilotShortcut &&
+                       reopened.screenshotHotKey == store.screenshotHotKey,
                        "The migrated bindings did not persist.")
         }
+
+        let legacyCommand = HotKey.screenshotDefault
+        let legacyCompact = HotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey | shiftKey), keyLabel: "S")
+        let legacyCopilot = HotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey | cmdKey), keyLabel: "S")
+        let legacy = LegacyLibrary(prompts: [prompt], shortcut: legacyCommand, compactShortcut: legacyCompact, copilotShortcut: legacyCopilot)
+        let original = try JSONEncoder().encode(legacy)
+        try original.write(to: file)
+        let store = PromptStore(fileURL: file)
+        try expect(store.shortcut == legacyCommand && store.compactShortcut == legacyCompact && store.copilotShortcut == legacyCopilot,
+                   "A screenshot migration overwrote an existing binding.")
+        try expect(![legacyCommand, legacyCompact, legacyCopilot].contains(store.screenshotHotKey),
+                   "Migration did not find a free screenshot binding when the first choices were occupied.")
+        try expect(try Data(contentsOf: file) == original, "Opening a three-binding library rewrote its contents.")
     }
 
     private static func movingPromptsUpdatesStoredAndFilteredOrder() throws {
