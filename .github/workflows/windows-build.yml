@@ -78,13 +78,16 @@ jobs:
           $expectedFiles = @('futools.exe', 'unins000.exe', 'unins000.dat') + @(Get-ChildItem (Join-Path $env:PUBLISH_DIR 'Licenses') -Name | ForEach-Object { "Licenses\$_" })
           $installedFiles = @(Get-ChildItem $installDir -Recurse -File -Force | ForEach-Object { [IO.Path]::GetRelativePath($installDir, $_.FullName) })
           if (Compare-Object ($expectedFiles | Sort-Object) ($installedFiles | Sort-Object)) { throw 'Unexpected files in installed package.' }
+          Write-Host 'Verified installed file allowlist and executable hash.'
           $smoke = Start-Process $exe -ArgumentList '--smoke-test' -PassThru
           if (-not $smoke.WaitForExit(45000)) { $smoke.Kill(); throw 'Installed application startup timed out.' }
           if ($smoke.ExitCode -ne 0) { throw "Installed application smoke test exited with $($smoke.ExitCode)" }
+          Write-Host 'Application startup, settings persistence, and DPAPI isolation smoke tests passed.'
           $uninstall = Start-Process (Join-Path $installDir 'unins000.exe') -ArgumentList $silent -PassThru -Wait
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe)) { throw 'Uninstall failed.' }
+          Write-Host 'Uninstall verified.'
           $digest = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -Encoding utf8 -NoNewline "$installer.sha256" "$digest  $([IO.Path]::GetFileName($installer))`n"
+          [IO.File]::WriteAllText("${installer}.sha256", "$digest  $([IO.Path]::GetFileName($installer))`n")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: futools-windows-x64
