@@ -100,8 +100,8 @@ internal sealed class SettingsForm : Form
         left.Controls.Add(prompts, 0, 1);
         var add = UiTheme.Button("新增");
         add.Click += (_, _) => BeginNew();
-        moveUp.Click += (_, _) => Move(-1);
-        moveDown.Click += (_, _) => Move(1);
+        moveUp.Click += (_, _) => MovePrompt(-1);
+        moveDown.Click += (_, _) => MovePrompt(1);
         left.Controls.Add(Buttons(add, moveUp, moveDown), 0, 2);
         split.Panel1.Controls.Add(left);
 
@@ -251,7 +251,7 @@ internal sealed class SettingsForm : Form
         Commit(revised, null, "已删除提示词。");
     }
 
-    private void Move(int offset)
+    private void MovePrompt(int offset)
     {
         var index = prompts.SelectedIndex;
         var revised = store.Settings.Prompts.ToList();

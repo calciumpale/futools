@@ -290,7 +290,6 @@ internal sealed class TrayApplication : ApplicationContext
             selection?.Dispose();
             capture?.Dispose();
             inbox.Shutdown();
-            inbox.Dispose();
             settings.Dispose();
             palette.Dispose();
             host.Dispose();

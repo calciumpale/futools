@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -42,6 +43,7 @@ internal sealed class WeChatInboxForm : Form
     private Pairing? pairing;
     private bool hasLocalBinding;
     private bool shuttingDown;
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal Func<bool>? MayCopy { get; set; }
 
     internal WeChatInboxForm(Action<string, string> notice)

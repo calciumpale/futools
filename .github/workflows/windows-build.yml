@@ -20,6 +20,7 @@ jobs:
     env:
       DOTNET_NOLOGO: 1
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,10 +44,11 @@ jobs:
             throw 'Expected only the application executable in the clean publish output.'
           }
           $licenses = New-Item -ItemType Directory -Path (Join-Path $env:PUBLISH_DIR 'Licenses')
-          foreach ($pack in @('microsoft.netcore.app.runtime.win-x64', 'microsoft.windowsdesktop.app.runtime.win-x64')) {
-            $runtime = Get-ChildItem (Join-Path $env:NUGET_PACKAGES $pack) -Directory | Select-Object -First 1
-            foreach ($notice in @('LICENSE.TXT', 'ThirdPartyNotices.txt')) {
-              Copy-Item (Join-Path $runtime.FullName $notice) (Join-Path $licenses.FullName "$pack-$notice")
+          $runtime = Get-ChildItem (Join-Path $env:NUGET_PACKAGES 'microsoft.netcore.app.runtime.win-x64') -Directory | Select-Object -First 1
+          foreach ($notice in @('LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT')) {
+            Copy-Item (Join-Path $runtime.FullName $notice) (Join-Path $licenses.FullName "dotnet-$notice")
+            foreach ($project in @('winforms', 'wpf')) {
+              Invoke-WebRequest "https://raw.githubusercontent.com/dotnet/$project/v$($runtime.Name)/$notice" -OutFile (Join-Path $licenses.FullName "$project-$notice")
             }
           }
           Copy-Item (Join-Path $env:NUGET_PACKAGES 'qrcoder\1.9.0\LICENSE.txt') (Join-Path $licenses.FullName 'QRCoder-LICENSE.txt')

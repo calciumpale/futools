@@ -14,6 +14,8 @@ internal enum SelectionAction { Translate, Search }
 
 internal sealed class PaletteForm : Form
 {
+    private const string PaletteHint = "Enter 填入  ·  Ctrl+Enter 优化  ·  Esc 关闭";
+    private const string SelectionHint = "点击操作后，文字会发送给 DeepSeek。";
     private enum Operation { Optimize, Recognize, Translate, Search }
 
     private readonly SettingsStore store;
@@ -73,7 +75,12 @@ internal sealed class PaletteForm : Form
         input.TextChanged += (_, _) => InputChanged();
         preview.TextChanged += (_, _) => UpdateButtons();
         prompts.SelectedIndexChanged += (_, _) => PromptSelected();
-        language.SelectedIndexChanged += (_, _) => { if (IsSelection) { ClearOutput(); } };
+        language.SelectedIndexChanged += (_, _) =>
+        {
+            if (!IsSelection || selectionShortcut != SelectionAction.Translate) { return; }
+            ClearOutput();
+            status.Text = SelectionHint;
+        };
         prompts.DoubleClick += async (_, _) => await InsertAsync();
         screenshotText.Click += async (_, _) => await RunAsync(Operation.Recognize);
         optimize.Click += async (_, _) => await RunAsync(Operation.Optimize);
@@ -133,7 +140,7 @@ internal sealed class PaletteForm : Form
         target = originalTarget;
         input.Clear();
         RefreshPrompts();
-        status.Text = "Enter 填入  ·  Ctrl+Enter 优化  ·  Esc 关闭";
+        status.Text = PaletteHint;
         Present();
     }
 
@@ -145,7 +152,7 @@ internal sealed class PaletteForm : Form
         selectionShortcut = immediate ?? SelectionAction.Translate;
         status.Text = string.IsNullOrWhiteSpace(original)
             ? "未读取到选中文字。请在上方输入或按 Ctrl+V 粘贴。"
-            : "点击操作后，文字会发送给 DeepSeek。";
+            : SelectionHint;
         Present();
         if (immediate.HasValue && !string.IsNullOrWhiteSpace(original))
         {
@@ -217,8 +224,8 @@ internal sealed class PaletteForm : Form
     private void InputChanged()
     {
         ClearOutput();
-        if (IsSelection) { status.Text = "点击操作后，文字会发送给 DeepSeek。"; }
-        else { RefreshPrompts(); }
+        status.Text = IsSelection ? SelectionHint : PaletteHint;
+        if (!IsSelection) { RefreshPrompts(); }
     }
 
     private void PromptSelected()
@@ -226,6 +233,7 @@ internal sealed class PaletteForm : Form
         if (updatingView || IsSelection) { return; }
         ClearOutput();
         ShowPromptPreview();
+        status.Text = PaletteHint;
     }
 
     private void ShowPromptPreview()
@@ -357,9 +365,17 @@ internal sealed class PaletteForm : Form
     private static byte[] ReadClipboardPng()
     {
         const int maximumBytes = 30 * 1024 * 1024;
-        var png = Clipboard.GetData("PNG");
-        if (png is MemoryStream stream && stream.Length is > 0 and <= maximumBytes) { return stream.ToArray(); }
-        if (png is byte[] bytes && bytes.Length is > 0 and <= maximumBytes) { return bytes; }
+        if (Clipboard.TryGetData<byte[]>("PNG", out var bytes) && bytes is { Length: > 0 and <= maximumBytes })
+        {
+            return bytes;
+        }
+        if (Clipboard.TryGetData<MemoryStream>("PNG", out var stream) && stream is not null)
+        {
+            using (stream)
+            {
+                if (stream.Length is > 0 and <= maximumBytes) { return stream.ToArray(); }
+            }
+        }
         using var image = Clipboard.GetImage();
         if (image is null) { throw new InvalidOperationException("剪贴板中没有图片。请先截图或复制图片。"); }
         if ((long)image.Width * image.Height > 16_777_216) { throw new InvalidOperationException("图片尺寸过大，请缩小后重试。"); }
