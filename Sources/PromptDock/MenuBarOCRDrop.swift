@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 final class MenuBarOCRDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
     fileprivate enum Destination { case icon, panel }
     var isVisible: Bool { panel?.isVisible == true }
+    var visibleFrame: NSRect? { isVisible ? panel?.frame : nil }
+    var onDisplayFrame: ((NSRect) -> Void)?
 
     private static let promiseTypes = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
     private static var dropTypes: [NSPasteboard.PasteboardType] { OCRImage.draggedPasteboardTypes + promiseTypes }
@@ -258,6 +260,7 @@ final class MenuBarOCRDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
         let left = min(max(anchor.midX - size.width / 2, available.minX), available.maxX - size.width)
         let top = min(anchor.minY - 3, available.maxY)
         let frame = NSRect(x: left, y: top - size.height, width: size.width, height: size.height)
+        onDisplayFrame?(frame)
         let visible = panel.isVisible
         if panel.frame != frame { panel.setFrame(frame, display: visible) }
         if !visible {

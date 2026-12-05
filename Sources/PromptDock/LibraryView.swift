@@ -23,6 +23,7 @@ struct LibraryView: View {
     private let onSaveCompactShortcut: (HotKey) -> String?
     private let onSaveCopilotShortcut: (HotKey) -> String?
     private let onSaveScreenshotHotKey: (HotKey) -> String?
+    private let onSaveSelectionHotKey: (HotKey) -> String?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,7 +43,8 @@ struct LibraryView: View {
         onSaveShortcut: @escaping (HotKey) -> String?,
         onSaveCompactShortcut: @escaping (HotKey) -> String?,
         onSaveCopilotShortcut: @escaping (HotKey) -> String? = { _ in nil },
-        onSaveScreenshotHotKey: @escaping (HotKey) -> String?
+        onSaveScreenshotHotKey: @escaping (HotKey) -> String?,
+        onSaveSelectionHotKey: @escaping (HotKey) -> String?
     ) {
         self.store = store
         self.shortcutRecorder = shortcutRecorder
@@ -50,6 +52,7 @@ struct LibraryView: View {
         self.onSaveCompactShortcut = onSaveCompactShortcut
         self.onSaveCopilotShortcut = onSaveCopilotShortcut
         self.onSaveScreenshotHotKey = onSaveScreenshotHotKey
+        self.onSaveSelectionHotKey = onSaveSelectionHotKey
         _showingSettings = State(initialValue: showSettings)
         let selected = store.prompts.first { $0.id == selectedID } ?? store.prompts.first
         _draft = State(initialValue: startNew ? Draft.new(body: newBody) : selected.map(Draft.saved))
@@ -70,7 +73,8 @@ struct LibraryView: View {
                 if showingSettings {
                     LibrarySettings(store: store, colors: colors, shortcutRecorder: shortcutRecorder,
                                     onSaveShortcut: onSaveShortcut, onSaveCompactShortcut: onSaveCompactShortcut,
-                                    onSaveCopilotShortcut: onSaveCopilotShortcut, onSaveScreenshotHotKey: onSaveScreenshotHotKey)
+                                    onSaveCopilotShortcut: onSaveCopilotShortcut, onSaveScreenshotHotKey: onSaveScreenshotHotKey,
+                                    onSaveSelectionHotKey: onSaveSelectionHotKey)
                         .transition(DockMotion.pageReveal(reduceMotion: reduceMotion))
                 } else {
                     libraryPage
@@ -435,7 +439,7 @@ struct LibraryView: View {
 @MainActor
 private struct LibrarySettings: View {
     private enum ShortcutRow: Hashable {
-        case command, compact, copilot, screenshot
+        case command, compact, copilot, screenshot, selection
 
         var title: String {
             switch self {
@@ -443,6 +447,7 @@ private struct LibrarySettings: View {
             case .compact: return "精简模式"
             case .copilot: return "侧边 Copilot"
             case .screenshot: return "截图"
+            case .selection: return "划词翻译与搜索"
             }
         }
 
@@ -452,6 +457,7 @@ private struct LibrarySettings: View {
             case .compact: return .compactDefaultValue
             case .copilot: return .copilotDefaultValue
             case .screenshot: return .screenshotDefault
+            case .selection: return .selectionDefault
             }
         }
     }
@@ -463,6 +469,7 @@ private struct LibrarySettings: View {
     let onSaveCompactShortcut: (HotKey) -> String?
     let onSaveCopilotShortcut: (HotKey) -> String?
     let onSaveScreenshotHotKey: (HotKey) -> String?
+    let onSaveSelectionHotKey: (HotKey) -> String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var recordingRow: ShortcutRow?
@@ -481,7 +488,7 @@ private struct LibrarySettings: View {
                     .padding(.bottom, 2)
 
                 section("全局快捷键", icon: "command") {
-                    Text("用快捷键打开或关闭面板，或开始截图。")
+                    Text("用快捷键切换面板、截图或查找选中的文字。")
                         .foregroundStyle(colors.secondary)
                     shortcutControls(.command)
                     Divider()
@@ -490,6 +497,8 @@ private struct LibrarySettings: View {
                     shortcutControls(.copilot)
                     Divider()
                     shortcutControls(.screenshot)
+                    Divider()
+                    shortcutControls(.selection)
                 }
 
                 section("外观", icon: "circle.lefthalf.filled") {
@@ -580,7 +589,7 @@ private struct LibrarySettings: View {
             HStack(spacing: 9) {
                 Text(row.title)
                     .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 84, alignment: .leading)
+                    .frame(width: 92, alignment: .leading)
                 ZStack {
                     Text(keyText)
                         .id(keyText)
@@ -631,6 +640,7 @@ private struct LibrarySettings: View {
         case .compact: return store.compactShortcut
         case .copilot: return store.copilotShortcut
         case .screenshot: return store.screenshotHotKey
+        case .selection: return store.selectionHotKey
         }
     }
 
@@ -669,6 +679,7 @@ private struct LibrarySettings: View {
         case .compact: shortcutErrors[row] = onSaveCompactShortcut(shortcut)
         case .copilot: shortcutErrors[row] = onSaveCopilotShortcut(shortcut)
         case .screenshot: shortcutErrors[row] = onSaveScreenshotHotKey(shortcut)
+        case .selection: shortcutErrors[row] = onSaveSelectionHotKey(shortcut)
         }
         if shortcutErrors[row] == nil { stopRecording() }
     }

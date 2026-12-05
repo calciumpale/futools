@@ -43,6 +43,17 @@ struct HotKey: Codable, Equatable {
         HotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey), keyLabel: "S")
     ]
 
+    static let selectionDefault = HotKey(
+        keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey), keyLabel: "T"
+    )
+
+    static let selectionFallbacks = [
+        HotKey(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey | shiftKey), keyLabel: "T"),
+        HotKey(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey | cmdKey), keyLabel: "T"),
+        HotKey(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey), keyLabel: "T"),
+        HotKey(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | shiftKey), keyLabel: "T")
+    ]
+
     private static let modifierKeys: [(appKit: NSEvent.ModifierFlags, carbon: UInt32, label: String)] = [
         (.control, UInt32(controlKey), "⌃"),
         (.option, UInt32(optionKey), "⌥"),

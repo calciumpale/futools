@@ -96,23 +96,27 @@ enum PromptStoreChecks {
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let store = PromptStore(fileURL: file)
         try expect(store.shortcut == .defaultValue && store.compactShortcut == .compactDefaultValue &&
-                   store.copilotShortcut == .copilotDefaultValue && store.screenshotHotKey == .screenshotDefault,
+                   store.copilotShortcut == .copilotDefaultValue && store.screenshotHotKey == .screenshotDefault &&
+                   store.selectionHotKey == .selectionDefault,
                    "A new store did not use independent shortcut defaults.")
         try expect(HotKey.screenshotDefault.display == "⌃⌥S", "Screenshot did not use the expected default chord.")
+        try expect(HotKey.selectionDefault.display == "⌃⌥T", "Selection lookup did not use the expected default chord.")
 
         let compact = HotKey(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(cmdKey | controlKey), keyLabel: "P")
         let command = HotKey(keyCode: UInt32(kVK_ANSI_F), modifiers: UInt32(cmdKey | optionKey), keyLabel: "F")
         let copilot = HotKey(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(cmdKey | controlKey), keyLabel: "K")
         let screenshot = HotKey(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(cmdKey | controlKey), keyLabel: "S")
+        let selection = HotKey(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(cmdKey | controlKey), keyLabel: "T")
         try expect(store.setCompactShortcut(compact), "Could not save compact shortcut.")
         try expect(store.setShortcut(command), "Could not change command shortcut independently.")
         try expect(store.setCopilotShortcut(copilot), "Could not save a third independent binding.")
         try expect(store.setScreenshotHotKey(screenshot), "Could not save the screenshot binding independently.")
+        try expect(store.setSelectionHotKey(selection), "Could not save the selection lookup binding independently.")
         try expect(store.upsert(Prompt(title: "新增", body: "正文")), "Saving a prompt lost an independent binding.")
         let beforeConflict = try Data(contentsOf: file)
         let bindings: [(HotKey, (HotKey) -> Bool)] = [
             (command, store.setShortcut), (compact, store.setCompactShortcut),
-            (copilot, store.setCopilotShortcut), (screenshot, store.setScreenshotHotKey)
+            (copilot, store.setCopilotShortcut), (screenshot, store.setScreenshotHotKey), (selection, store.setSelectionHotKey)
         ]
         for (current, update) in bindings {
             for (other, _) in bindings where other != current {
@@ -123,9 +127,13 @@ enum PromptStoreChecks {
 
         let reopened = PromptStore(fileURL: file)
         try expect(reopened.shortcut == command && reopened.compactShortcut == compact && reopened.copilotShortcut == copilot &&
-                   reopened.screenshotHotKey == screenshot, "A persisted binding was lost or overwritten.")
+                   reopened.screenshotHotKey == screenshot && reopened.selectionHotKey == selection,
+                   "A persisted binding was lost or overwritten.")
         try expect(reopened.setScreenshotHotKey(.screenshotDefault), "Could not restore the screenshot default.")
-        try expect(PromptStore(fileURL: file).screenshotHotKey == .screenshotDefault, "The restored default was not saved.")
+        try expect(reopened.setSelectionHotKey(.selectionDefault), "Could not restore the selection lookup default.")
+        let reset = PromptStore(fileURL: file)
+        try expect(reset.screenshotHotKey == .screenshotDefault && reset.selectionHotKey == .selectionDefault,
+                   "A restored default was not saved.")
     }
 
     private static func migratesLegacyShortcutsWithoutChangingTheCommandChord() throws {
@@ -134,6 +142,7 @@ enum PromptStoreChecks {
             let shortcut: HotKey
             var compactShortcut: HotKey? = nil
             var copilotShortcut: HotKey? = nil
+            var screenshotHotKey: HotKey? = nil
         }
 
         let file = temporaryLibrary()
@@ -141,7 +150,7 @@ enum PromptStoreChecks {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let prompt = Prompt(title: "旧提示词", body: "旧正文")
-        for command in [HotKey.defaultValue, .compactDefaultValue, .copilotDefaultValue, .screenshotDefault] {
+        for command in [HotKey.defaultValue, .compactDefaultValue, .copilotDefaultValue, .screenshotDefault, .selectionDefault] {
             let original = try JSONEncoder().encode(LegacyLibrary(prompts: [prompt], shortcut: command))
             try original.write(to: file)
             let store = PromptStore(fileURL: file)
@@ -151,6 +160,8 @@ enum PromptStoreChecks {
                        "Migration reused a binding for Copilot.")
             try expect((store.screenshotHotKey == .screenshotDefault) == (command != .screenshotDefault),
                        "Migration did not prefer the free screenshot default.")
+            try expect((store.selectionHotKey == .selectionDefault) == (command != .selectionDefault),
+                       "Migration did not prefer the free selection lookup default.")
             if command != .compactDefaultValue {
                 try expect(store.compactShortcut == .compactDefaultValue, "Migration missed the normal compact default.")
             }
@@ -158,7 +169,7 @@ enum PromptStoreChecks {
             try expect(store.upsert(prompt), "Could not save a migrated library.")
             let reopened = PromptStore(fileURL: file)
             try expect(reopened.compactShortcut == store.compactShortcut && reopened.copilotShortcut == store.copilotShortcut &&
-                       reopened.screenshotHotKey == store.screenshotHotKey,
+                       reopened.screenshotHotKey == store.screenshotHotKey && reopened.selectionHotKey == store.selectionHotKey,
                        "The migrated bindings did not persist.")
         }
 
@@ -174,6 +185,25 @@ enum PromptStoreChecks {
         try expect(![legacyCommand, legacyCompact, legacyCopilot].contains(store.screenshotHotKey),
                    "Migration did not find a free screenshot binding when the first choices were occupied.")
         try expect(try Data(contentsOf: file) == original, "Opening a three-binding library rewrote its contents.")
+
+        let previousVersion = LegacyLibrary(
+            prompts: [prompt], shortcut: .selectionDefault,
+            compactShortcut: HotKey(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey | shiftKey), keyLabel: "T"),
+            copilotShortcut: HotKey(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey | cmdKey), keyLabel: "T"),
+            screenshotHotKey: HotKey(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey), keyLabel: "T")
+        )
+        let previousData = try JSONEncoder().encode(previousVersion)
+        try previousData.write(to: file)
+        let migrated = PromptStore(fileURL: file)
+        let priorBindings = [previousVersion.shortcut, previousVersion.compactShortcut,
+                             previousVersion.copilotShortcut, previousVersion.screenshotHotKey].compactMap { $0 }
+        try expect([migrated.shortcut, migrated.compactShortcut, migrated.copilotShortcut, migrated.screenshotHotKey] == priorBindings,
+                   "Selection lookup migration overwrote an existing shortcut.")
+        try expect(!priorBindings.contains(migrated.selectionHotKey), "Selection lookup migration reused an occupied chord.")
+        try expect(!migrated.setSelectionHotKey(.selectionDefault), "Reset accepted an occupied selection lookup default.")
+        try expect(try Data(contentsOf: file) == previousData, "Opening a four-binding library or rejecting a collision rewrote it.")
+        try expect(migrated.upsert(prompt), "Could not save migrated selection lookup settings.")
+        try expect(PromptStore(fileURL: file).selectionHotKey == migrated.selectionHotKey, "The migrated selection binding was lost.")
     }
 
     private static func movingPromptsUpdatesStoredAndFilteredOrder() throws {

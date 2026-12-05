@@ -3,91 +3,92 @@ import Security
 import SwiftUI
 
 enum DeepSeekKeychain {
-    private static let credential = Credential(service: "local.promptdock.mac.deepseek-api")
+    private static let credential = KeychainCredential(service: "local.promptdock.mac.deepseek-api", label: "futools · DeepSeek API Key")
 
     static func load() throws -> String? { try credential.load() }
     static func exists() throws -> Bool { try credential.exists() }
     static func save(_ key: String) throws { try credential.save(key) }
     static func remove() throws { try credential.remove() }
+}
 
-    struct Credential: Sendable {
-        let service: String
+struct KeychainCredential: Sendable {
+    let service: String
+    let label: String
 
-        private var query: [String: Any] {
-            [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: service,
-                kSecAttrAccount as String: "api-key"
-            ]
+    private var query: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: "api-key"
+        ]
+    }
+
+    func load() throws -> String? {
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        try Self.check(status)
+        guard let data = result as? Data, let key = String(data: data, encoding: .utf8), !key.isEmpty else {
+            throw CredentialError.invalidData
+        }
+        return key
+    }
+
+    func exists() throws -> Bool {
+        // Metadata is sufficient for the settings status. Only a requested optimization reads the key.
+        var request = query
+        request[kSecReturnAttributes as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return false }
+        try Self.check(status)
+        return true
+    }
+
+    func save(_ input: String) throws {
+        let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, key.utf8.allSatisfy({ 33...126 ~= $0 }) else {
+            throw CredentialError.invalidKey
         }
 
-        func load() throws -> String? {
-            var request = query
-            request[kSecReturnData as String] = true
-            request[kSecMatchLimit as String] = kSecMatchLimitOne
-
-            var result: CFTypeRef?
-            let status = SecItemCopyMatching(request as CFDictionary, &result)
-            if status == errSecItemNotFound { return nil }
-            try Self.check(status)
-            guard let data = result as? Data, let key = String(data: data, encoding: .utf8), !key.isEmpty else {
-                throw CredentialError.invalidData
+        let data = Data(key.utf8)
+        let changes = [kSecValueData as String: data] as CFDictionary
+        try Self.writes.withLock {
+            let updated = SecItemUpdate(query as CFDictionary, changes)
+            if updated != errSecItemNotFound {
+                try Self.check(updated)
+                return
             }
-            return key
-        }
 
-        func exists() throws -> Bool {
-            // Metadata is sufficient for the settings status. Only a requested optimization reads the key.
-            var request = query
-            request[kSecReturnAttributes as String] = true
-            request[kSecMatchLimit as String] = kSecMatchLimitOne
-
-            var result: CFTypeRef?
-            let status = SecItemCopyMatching(request as CFDictionary, &result)
-            if status == errSecItemNotFound { return false }
-            try Self.check(status)
-            return true
-        }
-
-        func save(_ input: String) throws {
-            let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !key.isEmpty, key.utf8.allSatisfy({ 33...126 ~= $0 }) else {
-                throw CredentialError.invalidKey
-            }
-
-            let data = Data(key.utf8)
-            let changes = [kSecValueData as String: data] as CFDictionary
-            try Self.writes.withLock {
-                let updated = SecItemUpdate(query as CFDictionary, changes)
-                if updated != errSecItemNotFound {
-                    try Self.check(updated)
-                    return
-                }
-
-                var attributes = query
-                attributes[kSecValueData as String] = data
-                attributes[kSecAttrLabel as String] = "futools · DeepSeek API Key"
-                let added = SecItemAdd(attributes as CFDictionary, nil)
-                if added == errSecDuplicateItem {
-                    try Self.check(SecItemUpdate(query as CFDictionary, changes))
-                } else {
-                    try Self.check(added)
-                }
-            }
-        }
-
-        func remove() throws {
-            try Self.writes.withLock {
-                let status = SecItemDelete(query as CFDictionary)
-                if status != errSecItemNotFound { try Self.check(status) }
+            var attributes = query
+            attributes[kSecValueData as String] = data
+            attributes[kSecAttrLabel as String] = label
+            let added = SecItemAdd(attributes as CFDictionary, nil)
+            if added == errSecDuplicateItem {
+                try Self.check(SecItemUpdate(query as CFDictionary, changes))
+            } else {
+                try Self.check(added)
             }
         }
+    }
 
-        private static let writes = NSLock()
-
-        private static func check(_ status: OSStatus) throws {
-            if status != errSecSuccess { throw CredentialError.keychain(status) }
+    func remove() throws {
+        try Self.writes.withLock {
+            let status = SecItemDelete(query as CFDictionary)
+            if status != errSecItemNotFound { try Self.check(status) }
         }
+    }
+
+    private static let writes = NSLock()
+
+    private static func check(_ status: OSStatus) throws {
+        if status != errSecSuccess { throw CredentialError.keychain(status) }
     }
 
     private enum CredentialError: LocalizedError {
