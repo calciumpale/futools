@@ -30,9 +30,9 @@ futools 是一款 macOS 菜单栏工具，用于截图和识别文字、查阅�
 
 当前源码版本为 **1.5.4**。划词翻译、AI 搜索和微信收件可通过本地构建使用。 [本地构建](#本地构建)
 
-已发布的安装包为 **v1.5.2**，适用于运行 macOS 13 及以上版本的 Apple 芯片和 Intel Mac。 [v1.5.2 发布说明](https://github.com/calciumpale/futools/releases/tag/v1.5.2) · [下载 v1.5.2 通用安装包](https://github.com/calciumpale/futools/releases/download/v1.5.2/futools-v1.5.2-macOS-universal.zip)
+**v1.5.4 通用安装包**适用于运行 macOS 13 及以上版本的 Apple 芯片和 Intel Mac。 [下载通用安装包](https://github.com/calciumpale/futools/releases/download/v1.5.4/futools-v1.5.4-macOS-universal.zip) · [v1.5.4 发布说明](https://github.com/calciumpale/futools/releases/tag/v1.5.4)
 
-将校验文件和 ZIP 放在同一目录，运行 `shasum -a 256 -c futools-v1.5.2-macOS-universal.zip.sha256` 即可核对下载。 [SHA-256 校验文件](https://github.com/calciumpale/futools/releases/download/v1.5.2/futools-v1.5.2-macOS-universal.zip.sha256)
+将校验文件和 ZIP 放在同一目录，运行 `shasum -a 256 -c futools-v1.5.4-macOS-universal.zip.sha256` 即可核对下载。 [SHA-256 校验文件](https://github.com/calciumpale/futools/releases/download/v1.5.4/futools-v1.5.4-macOS-universal.zip.sha256)
 
 1. 如果正在运行旧版 futools，请先退出。解压 ZIP，把 `futools.app` 拖到 Finder 的「应用程序」中。
 2. 双击打开 `futools`。首次启动会打开设置，以后也可从菜单栏的 futools 图标进入。
@@ -40,7 +40,7 @@ futools 是一款 macOS 菜单栏工具，用于截图和识别文字、查阅�
 
 ### 首次打开时的 macOS 提示
 
-v1.5.2 安装包使用临时签名（ad hoc），尚未通过 Apple 公证。如果 macOS 提示无法验证开发者，请先确认应用来自上面的 GitHub 发布页。尝试打开后，进入「系统设置 → 隐私与安全性」，在「安全性」区域点击「仍要打开」，再按系统提示确认。这个设置仅适用于当前应用。 [Apple：在 Mac 上安全地打开 App](https://support.apple.com/zh-cn/102445)
+v1.5.4 安装包使用临时签名（ad hoc），尚未通过 Apple 公证。如果 macOS 提示无法验证开发者，请先确认应用来自上面的 GitHub 发布页。尝试打开后，进入「系统设置 → 隐私与安全性」，在「安全性」区域点击「仍要打开」，再按系统提示确认。这个设置仅适用于当前应用。 [Apple：在 Mac 上安全地打开 App](https://support.apple.com/en-us/102445)
 
 ## 命令面板
 
@@ -156,7 +156,7 @@ v1.5.2 安装包使用临时签名（ad hoc），尚未通过 Apple 公证。如
 
 ## 本地构建
 
-需要 macOS 13 或更新版本和 Swift 命令行工具。构建脚本生成当前 Mac 架构的本地签名应用。
+futools 需要 macOS 13 或更新版本。源码构建需要包含 macOS 15.4 或更新版 SDK 的 Xcode 或命令行工具。构建脚本生成当前 Mac 架构的本地签名应用。
 
 ```sh
 ./scripts/build-app.sh
