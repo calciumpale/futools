@@ -2,7 +2,7 @@
 
 # futools
 
-futools 是一款 macOS 菜单栏工具，用于截图和识别文字、查阅选中的内容、从微信接收文字或文件，以及在聊天窗口旁准备回复。
+futools 是一款桌面工具，用于截图和识别文字、划词翻译与搜索、管理常用提示词，以及从微信接收文字或文件。macOS 版驻留在菜单栏，还提供精简模式和聊天 Copilot。 [Windows 版功能](#windows-首版)
 
 - **[区域截图](#区域截图)** 按 **⌃⌥S** 框选，松手即复制 PNG。直接在原应用按 **⌘V** 粘贴。
 - **[截图 OCR](#截图-ocr)** 在截图工具条点「OCR」可复制识别文字，也可在命令面板预览、编辑和填入结果。
@@ -28,11 +28,33 @@ futools 是一款 macOS 菜单栏工具，用于截图和识别文字、查阅�
 
 ## 下载与安装
 
-当前源码版本为 **1.5.4**。划词翻译、AI 搜索和微信收件可通过本地构建使用。 [本地构建](#本地构建)
+| 系统 | 安装包 | 校验文件 |
+| --- | --- | --- |
+| macOS 13 或更新版本（Apple 芯片及 Intel） | [下载 v1.5.4 通用 ZIP](https://github.com/calciumpale/futools/releases/download/v1.5.4/futools-v1.5.4-macOS-universal.zip) | [SHA-256](https://github.com/calciumpale/futools/releases/download/v1.5.4/futools-v1.5.4-macOS-universal.zip.sha256) |
+| Windows 11 x64 | [下载 v1.5.4 安装程序](https://github.com/calciumpale/futools/releases/download/v1.5.4/futools-v1.5.4-Windows-x64-Setup.exe) | [SHA-256](https://github.com/calciumpale/futools/releases/download/v1.5.4/futools-v1.5.4-Windows-x64-Setup.exe.sha256) |
 
-**v1.5.4 通用安装包**适用于运行 macOS 13 及以上版本的 Apple 芯片和 Intel Mac。 [下载通用安装包](https://github.com/calciumpale/futools/releases/download/v1.5.4/futools-v1.5.4-macOS-universal.zip) · [v1.5.4 发布说明](https://github.com/calciumpale/futools/releases/tag/v1.5.4)
+两份安装包均可在 [v1.5.4 发布页](https://github.com/calciumpale/futools/releases/tag/v1.5.4) 下载。所需的 API Key 由使用者自行填写。
 
-将校验文件和 ZIP 放在同一目录，运行 `shasum -a 256 -c futools-v1.5.4-macOS-universal.zip.sha256` 即可核对下载。 [SHA-256 校验文件](https://github.com/calciumpale/futools/releases/download/v1.5.4/futools-v1.5.4-macOS-universal.zip.sha256)
+### Windows 首版
+
+双击安装程序，完成后从开始菜单打开 **futools**。应用驻留在任务栏通知区域，右键点击图标进入设置。安装包已包含运行所需的 .NET 运行时。Windows 安装程序尚未签名，系统可能显示 SmartScreen 提示。
+
+| 功能 | 默认快捷键与用法 |
+| --- | --- |
+| 命令面板 | **Ctrl+Alt+Space**。搜索和插入提示词，或输入草稿后优化。在托盘菜单管理提示词。 |
+| 区域截图与 OCR | **Ctrl+Alt+S**。拖选后按 **Ctrl+V** 粘贴原图。点击截图工具条上的「OCR」后可粘贴识别出的文字。 |
+| 划词翻译与 AI 搜索 | 在支持文本选区的应用中选中文字，点击浮条上的「翻译」或「搜索」。也可按 **Ctrl+Alt+T** 打开面板并粘贴文本。 |
+| 微信 ClawBot 收件 | 从托盘打开「微信收件」并扫码绑定。保持 futools 联网运行。手机发来的文字或文件可按 **Ctrl+V** 粘贴，任务栏会提示收件。 |
+
+三个快捷键均可在设置中修改。提示词优化、OCR、翻译与 AI 搜索使用你在设置中填写的 DeepSeek API Key。应用设置和收件文件保存在 `%LOCALAPPDATA%\futools`，密钥及绑定凭证由 Windows DPAPI 为当前用户加密。精简模式、聊天 Copilot、按住说话和微信客服收件目前仅在 macOS 版提供。
+
+如果同一微信号已绑定其他 ClawBot 服务，扫码前请确认是否需要保留原绑定。重新绑定可能解除现有连接。
+
+在 PowerShell 里运行 `Get-FileHash .\futools-v1.5.4-Windows-x64-Setup.exe -Algorithm SHA256`，把结果与下载表里的 Windows 校验文件核对。
+
+### macOS 安装
+
+将校验文件和 ZIP 放在同一目录，运行 `shasum -a 256 -c futools-v1.5.4-macOS-universal.zip.sha256` 即可核对下载。
 
 1. 如果正在运行旧版 futools，请先退出。解压 ZIP，把 `futools.app` 拖到 Finder 的「应用程序」中。
 2. 双击打开 `futools`。首次启动会打开设置，以后也可从菜单栏的 futools 图标进入。
@@ -155,6 +177,10 @@ v1.5.4 安装包使用临时签名（ad hoc），尚未通过 Apple 公证。如
 已预设 DeepSeek V4.1 Flash，模型 ID 为 `deepseek-flash`。点击「优化提示词」时，草稿会发送到 DeepSeek 官方 API，按 DeepSeek 的 API 用量计费。 [DeepSeek API 文档](https://api-docs.deepseek.com/api/create-chat-completion/) · [用量与价格](https://api-docs.deepseek.com/quick_start/pricing/)
 
 ## 本地构建
+
+Windows 源码在 `windows/Futools`，使用 .NET 10 和 WinForms。安装程序的构建和验证见 [Windows 构建流程](.github/workflows/windows-build.yml)。
+
+### macOS
 
 futools 需要 macOS 13 或更新版本。源码构建需要包含 macOS 15.4 或更新版 SDK 的 Xcode 或命令行工具。构建脚本生成当前 Mac 架构的本地签名应用。
 
