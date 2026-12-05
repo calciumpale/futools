@@ -32,6 +32,8 @@ internal sealed class AppSettings
     public Hotkey PaletteHotkey { get; set; } = new(3, Keys.Space);
     public Hotkey ScreenshotHotkey { get; set; } = new(3, Keys.S);
     public Hotkey SelectionHotkey { get; set; } = new(3, Keys.T);
+    public Hotkey CompactHotkey { get; set; } = new(7, Keys.Space);
+    public Hotkey CopilotHotkey { get; set; } = new(3, Keys.K);
     public List<Prompt> Prompts { get; set; } =
     [
         new(Guid.NewGuid(), "梳理需求", "请先复述你理解的目标，再列出关键约束和待确认的问题。", "工作"),

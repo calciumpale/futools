@@ -1,5 +1,5 @@
 #define AppName "futools"
-#define AppVersion "1.5.4"
+#define AppVersion "1.5.5"
 
 [Setup]
 AppId={{049F42D1-5BD1-4A6B-ABEE-D75F788C1CF7}

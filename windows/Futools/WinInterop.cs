@@ -1,3 +1,5 @@
+using System.Collections.Specialized;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -5,36 +7,44 @@ namespace Futools;
 
 internal static class WinInterop
 {
-    public static async Task<bool> TryPasteAsync(nint target, string text)
+    public static Task<bool> TryPasteAsync(nint target, string text) => TryPasteCoreAsync(target, null,
+        () => Clipboard.SetText(text, TextDataFormat.UnicodeText), null, default);
+
+    internal static Task<bool> TryPasteAsync(WindowsDockTarget target, string text, CancellationToken cancellationToken) =>
+        TryPasteCoreAsync(target.Handle, target.ProcessId, () => Clipboard.SetText(text, TextDataFormat.UnicodeText),
+            target.RestoreComposerAsync, cancellationToken);
+
+    internal static Task<bool> TryPasteFileAsync(WindowsDockTarget target, string path, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path)) throw new FileNotFoundException("找不到资料文件。");
+        return TryPasteCoreAsync(target.Handle, target.ProcessId, () => Clipboard.SetFileDropList(new StringCollection { path }),
+            target.RestoreComposerAsync, cancellationToken);
+    }
+
+    private static async Task<bool> TryPasteCoreAsync(nint target, uint? processId, Action writeClipboard,
+        Func<CancellationToken, Task>? focusComposer, CancellationToken cancellationToken)
     {
         for (var attempt = 0; ; attempt++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                Clipboard.SetText(text, TextDataFormat.UnicodeText);
+                writeClipboard();
                 break;
             }
             catch (ExternalException) when (attempt < 3)
             {
-                await Task.Delay(30);
+                await Task.Delay(30, cancellationToken);
             }
         }
         var clipboard = GetClipboardSequenceNumber();
-        if (target == 0 || !IsWindow(target)) return false;
+        if (!TryRestoreForeground(target, processId)) return false;
 
-        var foreground = GetForegroundWindow();
-        if (foreground != target)
-        {
-            if (foreground != 0)
-            {
-                GetWindowThreadProcessId(foreground, out var current);
-                if (current != Environment.ProcessId) return false;
-            }
-            if (!SetForegroundWindow(target)) return false;
-        }
-
-        await Task.Delay(70);
-        if (GetForegroundWindow() != target || GetClipboardSequenceNumber() != clipboard ||
+        await Task.Delay(70, cancellationToken);
+        if (focusComposer is not null && GetForegroundWindow() == target) await focusComposer(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (GetForegroundWindow() != target || (processId is { } expected && !WindowsDockTarget.IsSameWindow(target, expected)) ||
+            GetClipboardSequenceNumber() != clipboard ||
             IsPressed(Keys.ControlKey) || IsPressed(Keys.ShiftKey) || IsPressed(Keys.Menu))
             return false;
 
@@ -48,6 +58,25 @@ internal static class WinInterop
             SendInput((uint)releaseKeys.Length, releaseKeys, Marshal.SizeOf<Input>());
         }
         return false;
+    }
+
+    internal static bool TryRestoreForeground(nint target, uint? processId)
+    {
+        if (target == 0 || !IsWindow(target) || (processId is { } expected && !WindowsDockTarget.IsSameWindow(target, expected))) return false;
+        var foreground = GetForegroundWindow();
+        if (foreground == target) return true;
+        if (foreground != 0)
+        {
+            GetWindowThreadProcessId(foreground, out var current);
+            if (current != Environment.ProcessId) return false;
+        }
+        return SetForegroundWindow(target);
+    }
+
+    internal static bool FutoolsIsForeground()
+    {
+        var window = GetForegroundWindow();
+        return GetWindowThreadProcessId(window, out var pid) != 0 && pid == Environment.ProcessId;
     }
 
     private static bool IsPressed(Keys key) => (GetAsyncKeyState((int)key) & 0x8000) != 0;

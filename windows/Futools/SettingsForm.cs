@@ -133,7 +133,7 @@ internal sealed class SettingsForm : Form
             Padding = new Padding(18), GrowStyle = TableLayoutPanelGrowStyle.AddRows,
         };
         panel.Controls.Add(UiTheme.Label("全局快捷键"));
-        var shortcutGrid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = 3 };
+        var shortcutGrid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = Enum.GetValues<HotkeyAction>().Length };
         shortcutGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
         shortcutGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
         shortcutGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -352,6 +352,8 @@ internal sealed class SettingsForm : Form
             {
                 HotkeyAction.Palette => store.Settings.PaletteHotkey,
                 HotkeyAction.Screenshot => store.Settings.ScreenshotHotkey,
+                HotkeyAction.Compact => store.Settings.CompactHotkey,
+                HotkeyAction.Copilot => store.Settings.CopilotHotkey,
                 _ => store.Settings.SelectionHotkey,
             };
             var listening = recording == action;
@@ -360,12 +362,14 @@ internal sealed class SettingsForm : Form
         }
     }
 
-    private static Hotkey DefaultShortcut(HotkeyAction action) => new(3, action switch
+    private static Hotkey DefaultShortcut(HotkeyAction action) => action switch
     {
-        HotkeyAction.Palette => Keys.Space,
-        HotkeyAction.Screenshot => Keys.S,
-        _ => Keys.T,
-    });
+        HotkeyAction.Palette => new(3, Keys.Space),
+        HotkeyAction.Screenshot => new(3, Keys.S),
+        HotkeyAction.Compact => new(7, Keys.Space),
+        HotkeyAction.Copilot => new(3, Keys.K),
+        _ => new(3, Keys.T),
+    };
 
     protected override bool ProcessCmdKey(ref Message message, Keys keyData)
     {

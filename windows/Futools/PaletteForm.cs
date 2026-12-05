@@ -14,7 +14,7 @@ internal enum SelectionAction { Translate, Search }
 
 internal sealed class PaletteForm : Form
 {
-    private const string PaletteHint = "Enter 填入  ·  Ctrl+Enter 优化  ·  Esc 关闭";
+    private const string PaletteHint = "Enter 填入  ·  Ctrl+Enter 优化  ·  F8 按住说话  ·  Esc 关闭";
     private const string SelectionHint = "点击操作后，文字会发送给 DeepSeek。";
     private enum Operation { Optimize, Recognize, Translate, Search }
 
@@ -36,6 +36,8 @@ internal sealed class PaletteForm : Form
     private readonly Button copy = UiTheme.Button("复制");
     private readonly Button insert = UiTheme.Button("填入", primary: true);
     private readonly Button manage = UiTheme.Button("管理提示词");
+    private readonly Button microphone = UiTheme.Button("按住说话");
+    private readonly WindowsVoice voice;
     private readonly FlowLayoutPanel promptActions = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
     private readonly FlowLayoutPanel selectionActions = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
     private readonly SplitContainer split = new()
@@ -50,6 +52,9 @@ internal sealed class PaletteForm : Form
     private nint target;
     private bool updatingView;
     private bool generated;
+    private bool voiceKeyHeld;
+    private int voiceInsertionStart;
+    private int voiceInsertionLength;
 
     internal bool IsSelection { get; private set; }
 
@@ -58,11 +63,13 @@ internal sealed class PaletteForm : Form
         this.store = store;
         this.api = api;
         this.paste = paste;
+        voice = new WindowsVoice(microphone, InsertTranscript, VoiceStatusChanged);
         UiTheme.Configure(this, "futools · 命令面板", new Size(790, 505), new Size(630, 410));
         TopMost = true;
         ShowInTaskbar = false;
         FormBorderStyle = FormBorderStyle.SizableToolWindow;
         Padding = new Padding(16);
+        KeyPreview = true;
 
         input.AccessibleName = "搜索提示词或编辑草稿";
         preview.AccessibleName = "提示词或生成结果预览";
@@ -70,6 +77,8 @@ internal sealed class PaletteForm : Form
         prompts.AccessibleName = "已保存提示词";
         sources.AccessibleName = "编号搜索来源";
         language.AccessibleName = "译文语言";
+        microphone.AccessibleName = "按住说话";
+        microphone.AccessibleDescription = "按住此按钮或空格说话，松开后转写。也可在命令面板按住 F8。";
         language.Items.AddRange(new object[] { "自动", "简体中文", "英语", "日语", "韩语" });
         language.SelectedIndex = 0;
         input.TextChanged += (_, _) => InputChanged();
@@ -89,6 +98,21 @@ internal sealed class PaletteForm : Form
         copy.Click += (_, _) => CopyPreview();
         insert.Click += async (_, _) => await InsertAsync();
         manage.Click += (_, _) => openLibrary();
+        KeyDown += (_, eventArgs) =>
+        {
+            if (IsSelection || eventArgs.KeyData != Keys.F8) return;
+            eventArgs.Handled = true;
+            if (voiceKeyHeld || voice.State != WindowsVoice.Phase.Idle) return;
+            voiceKeyHeld = true;
+            voice.Begin();
+        };
+        KeyUp += (_, eventArgs) =>
+        {
+            if (!voiceKeyHeld || eventArgs.KeyCode != Keys.F8) return;
+            voiceKeyHeld = false;
+            eventArgs.Handled = true;
+            voice.Finish();
+        };
         Deactivate += (_, _) => { if (Visible) { Dismiss(); } };
         FormClosing += (_, eventArgs) =>
         {
@@ -113,7 +137,7 @@ internal sealed class PaletteForm : Form
         right.Controls.Add(sources, 0, 2);
         split.Panel2.Controls.Add(right);
 
-        promptActions.Controls.AddRange(new Control[] { manage, screenshotText, optimize, copy, insert });
+        promptActions.Controls.AddRange(new Control[] { manage, screenshotText, microphone, optimize, copy, insert });
         selectionActions.Controls.AddRange(new Control[] { language, search, translate });
         var actions = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 10, 0, 0) };
         actions.Controls.Add(promptActions, 0, 0);
@@ -162,6 +186,8 @@ internal sealed class PaletteForm : Form
 
     internal void Dismiss()
     {
+        voiceKeyHeld = false;
+        voice.Cancel();
         CancelRequest();
         target = 0;
         Hide();
@@ -179,6 +205,8 @@ internal sealed class PaletteForm : Form
 
     private void ApplyMode(bool selection)
     {
+        voiceKeyHeld = false;
+        voice.Cancel();
         IsSelection = selection;
         Text = selection ? "futools · 划词翻译与搜索" : "futools · 命令面板";
         AccessibleName = Text;
@@ -223,6 +251,7 @@ internal sealed class PaletteForm : Form
 
     private void InputChanged()
     {
+        voice.Cancel();
         ClearOutput();
         status.Text = IsSelection ? SelectionHint : PaletteHint;
         if (!IsSelection) { RefreshPrompts(); }
@@ -267,6 +296,7 @@ internal sealed class PaletteForm : Form
 
     private async Task RunAsync(Operation operation)
     {
+        if (voice.State != WindowsVoice.Phase.Idle) return;
         if (activeOperation == operation)
         {
             CancelRequest();
@@ -388,7 +418,8 @@ internal sealed class PaletteForm : Form
     private void UpdateButtons()
     {
         var hasText = !string.IsNullOrWhiteSpace(input.Text);
-        var busy = activeOperation.HasValue;
+        var busy = activeOperation.HasValue || voice.State != WindowsVoice.Phase.Idle;
+        microphone.Enabled = !IsSelection && !activeOperation.HasValue;
         optimize.Enabled = activeOperation == Operation.Optimize || (!busy && hasText);
         screenshotText.Enabled = !busy || activeOperation == Operation.Recognize;
         translate.Enabled = activeOperation == Operation.Translate || (!busy && hasText);
@@ -400,6 +431,32 @@ internal sealed class PaletteForm : Form
         screenshotText.Text = activeOperation == Operation.Recognize ? "取消识别" : "剪贴板 OCR";
         translate.Text = activeOperation == Operation.Translate ? "取消翻译" : "翻译";
         search.Text = activeOperation == Operation.Search ? "取消搜索" : "搜索";
+    }
+
+    private void VoiceStatusChanged(WindowsVoice.Phase phase, string? message)
+    {
+        if (phase == WindowsVoice.Phase.Recording)
+        {
+            voiceInsertionStart = input.SelectionStart;
+            voiceInsertionLength = input.SelectionLength;
+        }
+        microphone.Text = phase switch
+        {
+            WindowsVoice.Phase.Recording => "松开转写",
+            WindowsVoice.Phase.Finishing => "转写中…",
+            _ => "按住说话",
+        };
+        if (!IsSelection) status.Text = message ?? PaletteHint;
+        UpdateButtons();
+    }
+
+    private void InsertTranscript(string text)
+    {
+        if (!Visible || IsSelection) return;
+        var start = Math.Min(voiceInsertionStart, input.TextLength);
+        input.Select(start, Math.Min(voiceInsertionLength, input.TextLength - start));
+        input.SelectedText = text;
+        input.Focus();
     }
 
     private async Task InsertAsync()
@@ -460,7 +517,11 @@ internal sealed class PaletteForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { CancelRequest(); }
+        if (disposing)
+        {
+            voice.Dispose();
+            CancelRequest();
+        }
         base.Dispose(disposing);
     }
 

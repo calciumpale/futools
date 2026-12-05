@@ -38,6 +38,7 @@ internal sealed class WeChatInboxForm : Form
     private readonly Button cancel = new() { Text = "取消", AutoSize = true };
     private readonly Button disconnect = new() { Text = "解除本机绑定", AutoSize = true };
     private readonly FlowLayoutPanel pinRow = new() { AutoSize = true, WrapContents = false };
+    private readonly WeChatCustomerInboxPage customer;
     private State currentState;
     private CancellationTokenSource? operation;
     private Pairing? pairing;
@@ -54,7 +55,7 @@ internal sealed class WeChatInboxForm : Form
         ShowInTaskbar = false;
         MinimizeBox = false;
         MaximizeBox = false;
-        ClientSize = new Size(476, 440);
+        ClientSize = new Size(476, 500);
         MinimumSize = SizeFromClientSize(new Size(460, 425));
         var column = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, AutoScroll = true, Padding = new Padding(20) };
@@ -64,7 +65,14 @@ internal sealed class WeChatInboxForm : Form
         buttons.Controls.AddRange([connect, cancel, disconnect, files]);
         pinRow.Controls.AddRange([pin, verify]);
         column.Controls.AddRange([status, hint, qr, pinRow, buttons]);
-        Controls.Add(column);
+        customer = new WeChatCustomerInboxPage(notice, CopyToClipboardAsync);
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var personalTab = new TabPage("个人 ClawBot");
+        var customerTab = new TabPage("微信客服收件（可选）");
+        personalTab.Controls.Add(column);
+        customerTab.Controls.Add(customer);
+        tabs.TabPages.AddRange([personalTab, customerTab]);
+        Controls.Add(tabs);
         connect.Click += (_, _) => StartBinding();
         cancel.Click += (_, _) => CancelBinding();
         disconnect.Click += (_, _) => Disconnect();
@@ -81,6 +89,7 @@ internal sealed class WeChatInboxForm : Form
 
     internal void ResumeInbox()
     {
+        customer.ResumeInbox();
         if (operation is not null || shuttingDown) return;
         try
         {
@@ -103,6 +112,7 @@ internal sealed class WeChatInboxForm : Form
         if (shuttingDown) return;
         shuttingDown = true;
         operation?.Cancel();
+        customer.Stop();
         Close();
     }
 
@@ -140,10 +150,8 @@ internal sealed class WeChatInboxForm : Form
             var code = await client.CreateQrAsync(token);
             token.ThrowIfCancellationRequested();
             pairing = new Pairing(code, Stopwatch.GetTimestamp(), null, 0);
-            using var stream = new MemoryStream(PngByteQRCodeHelper.GetQRCode(code.Payload, QRCodeGenerator.ECCLevel.M, 6));
-            using var loaded = new Bitmap(stream);
             qr.Image?.Dispose();
-            qr.Image = new Bitmap(loaded);
+            qr.Image = WeChatInboxInteraction.MakeQr(code.Payload);
             SetState(State.Scan);
             await PollQrAsync(null, token);
         });
@@ -311,14 +319,9 @@ internal sealed class WeChatInboxForm : Form
             if (missed) notice("微信文件接收失败", "请在手机微信重发");
             return;
         }
-        while (MayCopy?.Invoke() == false) await Task.Delay(100, token);
-        token.ThrowIfCancellationRequested();
-        var payload = new DataObject();
-        if (paths.Count > 0) payload.SetFileDropList(paths);
-        if (!string.IsNullOrEmpty(message.Text)) payload.SetText(message.Text, TextDataFormat.UnicodeText);
         try
         {
-            Clipboard.SetDataObject(payload, true, 8, 80);
+            await CopyToClipboardAsync(message.Text, paths.Cast<string>(), token);
             string title = paths.Count > 0 ? (missed ? "部分微信文件已收到" : "微信文件已收到") : "微信文字已收到";
             notice(title, "按 Ctrl+V 粘贴");
         }
@@ -327,6 +330,18 @@ internal sealed class WeChatInboxForm : Form
             notice(paths.Count > 0 ? "文件已保存，剪贴板暂时不可用" : "微信内容写入剪贴板失败",
                 paths.Count > 0 ? "可在微信收件文件夹查看" : "请在手机微信重发");
         }
+    }
+
+    private async Task CopyToClipboardAsync(string? text, IEnumerable<string> files, CancellationToken token)
+    {
+        while (MayCopy?.Invoke() == false) await Task.Delay(100, token);
+        token.ThrowIfCancellationRequested();
+        var payload = new DataObject();
+        var paths = new StringCollection();
+        paths.AddRange(files.ToArray());
+        if (paths.Count > 0) payload.SetFileDropList(paths);
+        if (!string.IsNullOrEmpty(text)) payload.SetText(text, TextDataFormat.UnicodeText);
+        Clipboard.SetDataObject(payload, true, 8, 80);
     }
 
     private async Task<byte[]> DownloadAsync(WeChatInboxClient.Attachment attachment, CancellationToken token)
@@ -389,6 +404,16 @@ internal sealed class WeChatInboxForm : Form
         connect.Visible = state is State.Unbound or State.NeedsBinding or State.Failed;
         cancel.Visible = state is State.Creating or State.Scan or State.Pin;
         disconnect.Visible = hasLocalBinding;
+    }
+}
+
+internal static class WeChatInboxInteraction
+{
+    internal static Bitmap MakeQr(string content)
+    {
+        using var stream = new MemoryStream(PngByteQRCodeHelper.GetQRCode(content, QRCodeGenerator.ECCLevel.M, 6));
+        using var loaded = new Bitmap(stream);
+        return new Bitmap(loaded);
     }
 }
 

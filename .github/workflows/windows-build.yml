@@ -52,6 +52,7 @@ jobs:
             }
           }
           Copy-Item (Join-Path $env:NUGET_PACKAGES 'qrcoder\1.9.0\LICENSE.txt') (Join-Path $licenses.FullName 'QRCoder-LICENSE.txt')
+          Copy-Item (Join-Path $env:NUGET_PACKAGES 'system.speech\10.0.15\THIRD-PARTY-NOTICES.TXT') (Join-Path $licenses.FullName 'System.Speech-THIRD-PARTY-NOTICES.TXT')
       - name: Build per-user setup with Inno Setup
         run: |
           $compilerSetup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
@@ -67,13 +68,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE" }
       - name: Verify install, launch and uninstall
         run: |
-          $installer = Join-Path $env:ARTIFACT_DIR 'futools-v1.5.4-Windows-x64-Setup.exe'
+          $installer = Join-Path $env:ARTIFACT_DIR 'futools-v1.5.5-Windows-x64-Setup.exe'
           $installDir = Join-Path $env:RUNNER_TEMP 'futools-install-check'
           $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
           $setup = Start-Process $installer -ArgumentList ($silent + @("/DIR=`"$installDir`"")) -PassThru -Wait
           if ($setup.ExitCode -ne 0) { throw "Setup exited with $($setup.ExitCode)" }
           $exe = Join-Path $installDir 'futools.exe'
-          if ((Get-Item $exe).VersionInfo.FileVersion -ne '1.5.4.33') { throw 'Installed executable version mismatch.' }
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne '1.5.5.34') { throw 'Installed executable version mismatch.' }
           if ((Get-FileHash $exe).Hash -ne (Get-FileHash (Join-Path $env:PUBLISH_DIR 'futools.exe')).Hash) { throw 'Installed executable does not match the clean build.' }
           $expectedFiles = @('futools.exe', 'unins000.exe', 'unins000.dat') + @(Get-ChildItem (Join-Path $env:PUBLISH_DIR 'Licenses') -Name | ForEach-Object { "Licenses\$_" })
           $installedFiles = @(Get-ChildItem $installDir -Recurse -File -Force | ForEach-Object { [IO.Path]::GetRelativePath($installDir, $_.FullName) })
@@ -92,7 +93,7 @@ jobs:
         with:
           name: futools-windows-x64
           path: |
-            ${{ runner.temp }}/futools-artifact/futools-v1.5.4-Windows-x64-Setup.exe
-            ${{ runner.temp }}/futools-artifact/futools-v1.5.4-Windows-x64-Setup.exe.sha256
+            ${{ runner.temp }}/futools-artifact/futools-v1.5.5-Windows-x64-Setup.exe
+            ${{ runner.temp }}/futools-artifact/futools-v1.5.5-Windows-x64-Setup.exe.sha256
           if-no-files-found: error
           compression-level: 0

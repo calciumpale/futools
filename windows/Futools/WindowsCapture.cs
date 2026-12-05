@@ -19,12 +19,14 @@ internal sealed class WindowsCapture : IDisposable
     private WindowsSelectionPopup? toolbar;
     private CancellationTokenSource? lifetime;
     private CaptureImage? image;
-    private Rectangle desktop;
+    private Rectangle captureLimit;
     private Rectangle[] displays = [];
     private Rectangle lastDrawn;
     private Point? start;
     private long clipboardGraceUntil;
     private bool disposed;
+    private TaskCompletionSource<byte[]?>? regionResult;
+    private Func<bool>? validateArea;
 
     internal WindowsCapture(Control dispatcher, Func<byte[], CancellationToken, Task<string>> recognize)
     {
@@ -45,9 +47,30 @@ internal sealed class WindowsCapture : IDisposable
             return;
         }
         Stop();
+        StartSelector(Rectangle.Empty);
+    }
 
+    internal async Task<byte[]?> SelectRegionAsync(Rectangle area, Func<bool> validate, CancellationToken cancellationToken)
+    {
+        if (disposed || cancellationToken.IsCancellationRequested || area.Width < 3 || area.Height < 3) return null;
+        Stop();
+        var result = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        regionResult = result;
+        validateArea = validate;
+        using var cancellation = cancellationToken.Register(() => WindowsSelectionObserver.Post(dispatcher, () =>
+        {
+            if (regionResult == result) Stop();
+        }));
+        StartSelector(area);
+        return await result.Task;
+    }
+
+    private void StartSelector(Rectangle area)
+    {
         lifetime = new CancellationTokenSource();
-        desktop = SystemInformation.VirtualScreen;
+        var desktop = SystemInformation.VirtualScreen;
+        captureLimit = area.IsEmpty ? desktop : Rectangle.Intersect(desktop, area);
+        if (captureLimit.Width < 3 || captureLimit.Height < 3) { Stop(); return; }
         displays = DisplayBounds();
         observer = new WindowsSelectionObserver(
             (point, left) => WindowsSelectionObserver.Post(dispatcher, () => PointerDown(point, left)),
@@ -64,7 +87,9 @@ internal sealed class WindowsCapture : IDisposable
             });
         if (!observer.HasMouse || !observer.HasKeyboard || displays.Length == 0)
         {
+            var hasRegionRequest = regionResult is not null;
             Stop();
+            if (hasRegionRequest) throw new InvalidOperationException("无法打开聊天截图选区，请重试。");
             MessageBox.Show(dispatcher, "无法打开截图选区，请重试。", "futools", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -82,6 +107,9 @@ internal sealed class WindowsCapture : IDisposable
 
     internal void Stop()
     {
+        var result = regionResult;
+        regionResult = null;
+        validateArea = null;
         var previous = lifetime;
         lifetime = null;
         previous?.Cancel();
@@ -98,6 +126,7 @@ internal sealed class WindowsCapture : IDisposable
             image.Dispose();
         }
         image = null;
+        result?.TrySetResult(null);
     }
 
     private void PointerDown(Point point, bool left)
@@ -114,18 +143,19 @@ internal sealed class WindowsCapture : IDisposable
             Stop();
             return;
         }
-        if (desktop.Contains(point))
+        if (captureLimit.Contains(point))
         {
             start = point;
             redraw.Start();
             Redraw();
         }
+        else if (regionResult is not null) Stop();
     }
 
     private void Redraw()
     {
         if (start is not { } origin) return;
-        var current = RegionBetween(origin, Cursor.Position, desktop);
+        var current = RegionBetween(origin, Cursor.Position, captureLimit);
         if (current == lastDrawn) return;
         lastDrawn = current;
         foreach (var overlay in overlays) overlay.SetSelection(current);
@@ -139,7 +169,7 @@ internal sealed class WindowsCapture : IDisposable
     {
         if (start is not { } origin || lifetime is not { } current) return;
         var token = current.Token;
-        var bounds = RegionBetween(origin, point, desktop);
+        var bounds = RegionBetween(origin, point, captureLimit);
         var capturedDisplays = displays;
         CloseOverlays();
         if (bounds.Width < 3 || bounds.Height < 3)
@@ -149,7 +179,7 @@ internal sealed class WindowsCapture : IDisposable
         }
         if ((long)bounds.Width * bounds.Height > PixelLimit)
         {
-            ShowToolbar(point, "选区过大，请缩小范围后重试。");
+            ReportCaptureFailure(point, "选区过大，请缩小范围后重试。");
             return;
         }
 
@@ -159,13 +189,31 @@ internal sealed class WindowsCapture : IDisposable
             await Task.Delay(50, token);
             if (!capturedDisplays.SequenceEqual(DisplayBounds()))
             {
-                ShowToolbar(point, "屏幕布局已更改，请重新截图。");
+                ReportCaptureFailure(point, "屏幕布局已更改，请重新截图。");
+                return;
+            }
+            if (validateArea?.Invoke() == false)
+            {
+                ReportCaptureFailure(point, "聊天窗口已切换或移动，请重新框选。");
                 return;
             }
             var screenshot = await Task.Run(() => ReadPixels(bounds, capturedDisplays), token);
             if (token.IsCancellationRequested || lifetime != current)
             {
                 screenshot.Dispose();
+                return;
+            }
+            if (validateArea?.Invoke() == false)
+            {
+                screenshot.Dispose();
+                ReportCaptureFailure(point, "聊天窗口已切换或移动，请重新框选。");
+                return;
+            }
+            if (regionResult is { } result)
+            {
+                regionResult = null;
+                using (screenshot) result.TrySetResult(screenshot.Png);
+                Stop();
                 return;
             }
             image = screenshot;
@@ -177,8 +225,20 @@ internal sealed class WindowsCapture : IDisposable
         }
         catch (Exception error) when (error is Win32Exception or ExternalException or ArgumentException)
         {
-            if (lifetime == current) ShowToolbar(point, "无法读取屏幕画面，请重新截图。");
+            if (lifetime == current) ReportCaptureFailure(point, "无法读取屏幕画面，请重新截图。");
         }
+    }
+
+    private void ReportCaptureFailure(Point point, string message)
+    {
+        if (regionResult is not { } result)
+        {
+            ShowToolbar(point, message);
+            return;
+        }
+        regionResult = null;
+        Stop();
+        result.TrySetException(new InvalidOperationException(message));
     }
 
     private static Rectangle[] DisplayBounds() => Screen.AllScreens.Select(screen => screen.Bounds)
