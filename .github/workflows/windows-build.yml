@@ -1,0 +1,93 @@
+name: Build and verify Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_NOLOGO: 1
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.404
+      - name: Set clean output directories
+        run: |
+          "PUBLISH_DIR=$env:RUNNER_TEMP\futools-publish" >> $env:GITHUB_ENV
+          "ARTIFACT_DIR=$env:RUNNER_TEMP\futools-artifact" >> $env:GITHUB_ENV
+          "NUGET_PACKAGES=$env:RUNNER_TEMP\futools-nuget" >> $env:GITHUB_ENV
+      - name: Publish the Windows desktop application
+        run: |
+          dotnet publish windows/Futools/Futools.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None -p:DebugSymbols=false -o $env:PUBLISH_DIR
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish exited with $LASTEXITCODE" }
+          $published = @(Get-ChildItem -Force -Name $env:PUBLISH_DIR)
+          if ($published.Count -ne 1 -or $published[0] -cne 'futools.exe') {
+            throw 'Expected only the application executable in the clean publish output.'
+          }
+          $licenses = New-Item -ItemType Directory -Path (Join-Path $env:PUBLISH_DIR 'Licenses')
+          foreach ($pack in @('microsoft.netcore.app.runtime.win-x64', 'microsoft.windowsdesktop.app.runtime.win-x64')) {
+            $runtime = Get-ChildItem (Join-Path $env:NUGET_PACKAGES $pack) -Directory | Select-Object -First 1
+            foreach ($notice in @('LICENSE.TXT', 'ThirdPartyNotices.txt')) {
+              Copy-Item (Join-Path $runtime.FullName $notice) (Join-Path $licenses.FullName "$pack-$notice")
+            }
+          }
+          Copy-Item (Join-Path $env:NUGET_PACKAGES 'qrcoder\1.9.0\LICENSE.txt') (Join-Path $licenses.FullName 'QRCoder-LICENSE.txt')
+      - name: Build per-user setup with Inno Setup
+        run: |
+          $compilerSetup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $compilerDir = Join-Path $env:RUNNER_TEMP 'futools-inno'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $compilerSetup
+          if ((Get-FileHash $compilerSetup -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Installer compiler SHA-256 mismatch.'
+          }
+          $process = Start-Process $compilerSetup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', "/DIR=`"$compilerDir`"" -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Installing Inno Setup exited with $($process.ExitCode)" }
+          New-Item -ItemType Directory -Path $env:ARTIFACT_DIR | Out-Null
+          & (Join-Path $compilerDir 'ISCC.exe') /Qp "/DPublishDir=$env:PUBLISH_DIR" "/DArtifactDir=$env:ARTIFACT_DIR" 'windows/installer.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE" }
+      - name: Verify install, launch and uninstall
+        run: |
+          $installer = Join-Path $env:ARTIFACT_DIR 'futools-v1.5.4-Windows-x64-Setup.exe'
+          $installDir = Join-Path $env:RUNNER_TEMP 'futools-install-check'
+          $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
+          $setup = Start-Process $installer -ArgumentList ($silent + @("/DIR=`"$installDir`"")) -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw "Setup exited with $($setup.ExitCode)" }
+          $exe = Join-Path $installDir 'futools.exe'
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne '1.5.4.33') { throw 'Installed executable version mismatch.' }
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash (Join-Path $env:PUBLISH_DIR 'futools.exe')).Hash) { throw 'Installed executable does not match the clean build.' }
+          $expectedFiles = @('futools.exe', 'unins000.exe', 'unins000.dat') + @(Get-ChildItem (Join-Path $env:PUBLISH_DIR 'Licenses') -Name | ForEach-Object { "Licenses\$_" })
+          $installedFiles = @(Get-ChildItem $installDir -Recurse -File -Force | ForEach-Object { [IO.Path]::GetRelativePath($installDir, $_.FullName) })
+          if (Compare-Object ($expectedFiles | Sort-Object) ($installedFiles | Sort-Object)) { throw 'Unexpected files in installed package.' }
+          $smoke = Start-Process $exe -ArgumentList '--smoke-test' -PassThru
+          if (-not $smoke.WaitForExit(45000)) { $smoke.Kill(); throw 'Installed application startup timed out.' }
+          if ($smoke.ExitCode -ne 0) { throw "Installed application smoke test exited with $($smoke.ExitCode)" }
+          $uninstall = Start-Process (Join-Path $installDir 'unins000.exe') -ArgumentList $silent -PassThru -Wait
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe)) { throw 'Uninstall failed.' }
+          $digest = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding utf8 -NoNewline "$installer.sha256" "$digest  $([IO.Path]::GetFileName($installer))`n"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: futools-windows-x64
+          path: |
+            ${{ runner.temp }}/futools-artifact/futools-v1.5.4-Windows-x64-Setup.exe
+            ${{ runner.temp }}/futools-artifact/futools-v1.5.4-Windows-x64-Setup.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
